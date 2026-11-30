@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
 import { getPostgresPool } from "@/lib/db/client";
+import { getCurrentUser } from "@/lib/auth/session";
+
+const pool = getPostgresPool();
 
 
 // Get role details
@@ -27,10 +30,63 @@ import { getPostgresPool } from "@/lib/db/client";
  *       '500':
  *         description: Internal server error.
  */
-export const GET = async () => {
+export const GET = async ( 
+    request: NextRequest,
+   { params }: { params: Promise<{ roleId: string }> }
+): Promise<NextResponse> => {
     try {
 
-        console.log("Get role details");
+        // fetch id from the parameter
+        const { roleId } = await params;
+
+        if (!roleId) {
+            return jsonResponse(
+                {
+                    status: false,
+                    message: "Invalid role ID"
+                },
+                400
+            );
+        }
+
+        const user = await getCurrentUser();
+        if (!user) {
+            return jsonResponse({
+                status: false,
+                message: "Unauthorized"
+            }, 401);
+        } 
+        
+        if (!["ADMIN", "SUPER ADMIN"].includes(user?.role)) {
+            return jsonResponse({
+                status: false,
+                message: "Unauthorized"
+            }, 401);
+        }
+
+        const db_response = await pool.query(
+            `SELECT * FROM rbac.roles WHERE id = $1`,
+            [roleId]
+        );
+
+        if (db_response.rows.length === 0 || !db_response.rows[0]) {
+            return jsonResponse(
+                {
+                    status: false,
+                    message: "Role not found"
+                },
+                404
+            );
+        }
+
+        return jsonResponse(
+            {
+                status: true,
+                message: "Role details retrieved successfully",
+                data: db_response.rows[0]
+            }, 
+            200
+        );
 
     } catch (error) {
         console.error("Internal Server Error", error);
@@ -43,7 +99,6 @@ export const GET = async () => {
         );
     }
 }
-
 
 
 
@@ -96,7 +151,6 @@ export const PATCH = async () => {
         );
     }
 }
-
 
 
 
