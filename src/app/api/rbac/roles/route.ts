@@ -123,7 +123,6 @@ export const POST = async (request: NextRequest): Promise<NextResponse> => {
                 401
             );
         }
-        console.log("user-------user: ", user);
 
         // Check user authorization
         if (!["ADMIN", "SUPER ADMIN"].includes(user.role)) {
