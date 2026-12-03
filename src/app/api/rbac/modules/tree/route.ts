@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { getPostgresPool } from "@/lib/db/client";
+import { pool, requireActor } from "../../_lib";
 
 
 // Return hierarchical module tree
@@ -21,9 +21,15 @@ import { getPostgresPool } from "@/lib/db/client";
  */
 export const GET = async () => {
     try {
-
-        console.log("Return hierarchical module tree");
-
+        const auth = await requireActor(); if ("response" in auth) return auth.response;
+        const result = await pool.query("SELECT * FROM rbac.modules ORDER BY sort_order ASC, name ASC");
+        const byId = new Map(result.rows.map((row) => [row.id, { ...row, children: [] as unknown[] }]));
+        const roots: unknown[] = [];
+        for (const row of byId.values()) {
+            if (row.parent_id && byId.has(row.parent_id)) byId.get(row.parent_id)!.children.push(row);
+            else roots.push(row);
+        }
+        return jsonResponse({ status: true, message: "Module hierarchy retrieved successfully", data: roots });
     } catch (error) {
         console.error("Internal Server Error", error);
         return jsonResponse(

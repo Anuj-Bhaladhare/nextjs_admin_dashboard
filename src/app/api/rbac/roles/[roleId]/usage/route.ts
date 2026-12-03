@@ -1,10 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { getPostgresPool } from "@/lib/db/client";
-import { getCurrentUser } from "@/lib/auth/session";
-
-const pool = getPostgresPool();
+import { badRequest, isUuid, pool, requireActor, roleVisibleTo } from "../../../_lib";
 
 // View role usage and dependencies
 /**
@@ -37,42 +34,14 @@ const pool = getPostgresPool();
  *         description: Internal server error.
  */
 export const GET = async (
-    request: NextRequest,
-    { params }: { params: Promise<{ roleId: string }> }
+    _request:NextRequest,
+    {params}:{params:Promise<{roleId:string}>}
 ): Promise<NextResponse> => {
     try {
         const { roleId } = await params;
-
-        if (!roleId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(roleId)) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Invalid role ID"
-                },
-                400
-            );
-        }
-
-        const user = await getCurrentUser();
-        if (!user) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Unauthorized"
-                },
-                401
-            );
-        }
-
-        if (!["ADMIN", "SUPER ADMIN"].includes(user.role)) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Forbidden"
-                },
-                403
-            );
-        }
+        if (!isUuid(roleId)) return badRequest("Invalid role ID");
+        const auth=await requireActor();if("response"in auth)return auth.response;
+        const role=await roleVisibleTo(auth.actor,roleId);if(!role)return jsonResponse({status:false,message:"Role not found"},404);
 
         const response = await pool.query(
             `

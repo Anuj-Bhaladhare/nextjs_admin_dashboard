@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { getPostgresPool } from "@/lib/db/client";
+import { badRequest, pool, readJson, requireActor, roleVisibleTo, validatePermissionAssignment, isUuid } from "../../../../_lib";
 
 
 // Validate proposed permissions before saving
@@ -30,11 +30,15 @@ import { getPostgresPool } from "@/lib/db/client";
  *       '500':
  *         description: Internal server error.
  */
-export const DELETE = async () => {
+export const POST = async (request:NextRequest,{params}:{params:Promise<{roleId:string}>}) => {
     try {
-
-        console.log("Validate proposed permissions before saving");
-
+        const auth=await requireActor();if("response"in auth)return auth.response;
+        const {roleId}=await params;if(!isUuid(roleId))return badRequest("Invalid role ID");
+        const body=await readJson(request);if(!body||!Array.isArray(body.permissionIds)||body.permissionIds.length>500)return badRequest("permissionIds must be an array of at most 500 IDs");
+        const ids=body.permissionIds as unknown[];if(!ids.every(id=>typeof id==="string"))return badRequest("Invalid permissionIds");
+        const role=await roleVisibleTo(auth.actor,roleId);if(!role)return jsonResponse({status:false,message:"Role not found"},404);
+        const validation=await validatePermissionAssignment(auth.actor,roleId,ids as string[]);
+        return jsonResponse({status:true,message:"Permission assignment validation completed",data:{valid:validation.valid,...validation}},200);
     } catch (error) {
         console.error("Internal Server Error", error);
         return jsonResponse(

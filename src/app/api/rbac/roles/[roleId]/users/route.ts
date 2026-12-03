@@ -1,10 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { getPostgresPool } from "@/lib/db/client";
-import { getCurrentUser } from "@/lib/auth/session";
-
-const pool = getPostgresPool();
+import { badRequest, isAdmin, isUuid, pool, requireActor, roleVisibleTo } from "../../../_lib";
 
 // View users assigned to role
 /**
@@ -31,34 +28,21 @@ const pool = getPostgresPool();
  *         description: Internal server error.
  */
 export const GET = async (
-    request: NextRequest,
-    {  params }: { params: Promise<{ roleId: string }> }
+    _request:NextRequest,
+    {params}:{params:Promise<{roleId:string}>}
 ) => {
     try {
-
         const { roleId } = await params;
 
-        if (!roleId) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Role ID is required"
-                },
-                400
-            );
-        }
+        console.log("roleId=============>", roleId, isUuid(roleId));
 
-        // check user is authenticated
-        const user = await getCurrentUser();
-        if (!user) {
-            return jsonResponse( { status: false, message: "Unauthorized" }, 401 );
-        }
+        if (!isUuid(roleId)) return badRequest("Invalid role ID");
 
-        if (!["ADMIN", "SUPER ADMIN"].includes(user.role)) {
-            return jsonResponse( { status: false, message: "Forbidden" }, 403 );
-        }
 
-        // Fetch users assigned to the role from the database
+        const auth=await requireActor();if("response"in auth)return auth.response;
+        const role=await roleVisibleTo(auth.actor,roleId);if(!role)return jsonResponse({status:false,message:"Role not found"},404);
+        const values:unknown[]=[roleId];let scope="";
+        if(isAdmin(auth.actor)){scope=" AND ur.organization_id IS NOT DISTINCT FROM $2";values.push(auth.actor.organization_id);}
         const response = await pool.query(
             `
                 SELECT
@@ -82,7 +66,7 @@ export const GET = async (
                     ON u.id = ur.user_id
                 LEFT JOIN core.organizations o
                     ON o.id = ur.organization_id
-                WHERE ur.role_id = $1
+                WHERE ur.role_id = $1${scope}
                 AND ur.is_active = TRUE
                 AND (ur.expires_at IS NULL OR ur.expires_at > NOW())
                 ORDER BY u.first_name, u.last_name, u.email;

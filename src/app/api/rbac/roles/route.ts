@@ -1,23 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { getPostgresPool } from "@/lib/db/client";
-import { getCurrentUser } from "@/lib/auth/session";
-
-// PostgreSQL database connection
-const pool = getPostgresPool();
-
-// Roles data types
-interface Role {
-    "organization_id": string;
-    "name": string;
-    "code": string;
-    "description": string;
-    "role_type": string;
-    "is_system": boolean;
-    "is_active": boolean;
-    "created_by": null | string;
-    "updated_by": null | string;
-}
+import { audit, badRequest, isAdmin, isSuperAdmin, isUuid, pagination, pool, readJson, requireActor } from "../_lib";
 
 // List roles
 /**
@@ -35,41 +18,41 @@ interface Role {
  *       '500':
  *         description: Internal server error.
  */
-export const GET = async (): Promise<NextResponse> => {
+export const GET = async (request: NextRequest): Promise<NextResponse> => {
     try {
-
-        // check user is authenticated
-        // check user is authenticated
-        const user = await getCurrentUser();
-        if (!user) {
-            return jsonResponse( { status: false, message: "Unauthorized" }, 401 );
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
+        const { page, limit, offset } = pagination(request);
+        const search = request.nextUrl.searchParams.get("search")?.trim();
+        const organizationId = request.nextUrl.searchParams.get("organizationId");
+        const scope = request.nextUrl.searchParams.get("scope");
+        const roleType = request.nextUrl.searchParams.get("roleType");
+        const active = request.nextUrl.searchParams.get("isActive");
+        const conditions: string[] = [];
+        const values: unknown[] = [];
+        if (isAdmin(auth.actor)) {
+            if (!auth.actor.organization_id) return jsonResponse({ status: false, message: "Organization context is missing" }, 403);
+            values.push(auth.actor.organization_id);
+            conditions.push(`r.organization_id=$${values.length}`);
+        } else if (organizationId) {
+            if (!isUuid(organizationId)) return badRequest("Invalid organizationId");
+            values.push(organizationId);
+            conditions.push(`r.organization_id=$${values.length}`);
+        } else if (scope === "GLOBAL") {
+            conditions.push("r.organization_id IS NULL");
+        } else if (scope === "ORGANIZATION") {
+            conditions.push("r.organization_id IS NOT NULL");
         }
-
-        if (!["ADMIN", "SUPER ADMIN"].includes(user.role)) {
-            return jsonResponse( { status: false, message: "Forbidden" }, 403 );
-        }
-
-        const response = await pool.query("SELECT * FROM rbac.roles");
-
-        if (response.rows.length === 0 || !response.rows) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "No roles found"
-                },
-                404
-            );
-        }
-
-        return jsonResponse(
-            {
-                status: true,
-                message: "Roles retrieved successfully",
-                data: response.rows,
-        
-            },
-            200
-        );
+        if (search) { values.push(`%${search}%`); conditions.push(`(r.name ILIKE $${values.length} OR r.code ILIKE $${values.length})`); }
+        if (roleType === "SYSTEM" || roleType === "CUSTOM") { values.push(roleType); conditions.push(`r.role_type=$${values.length}`); }
+        if (active === "true" || active === "false") { values.push(active === "true"); conditions.push(`r.is_active=$${values.length}`); }
+        const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+        values.push(limit, offset);
+        const [rows, count] = await Promise.all([
+            pool.query(`SELECT r.*, o.name AS organization_name FROM rbac.roles r LEFT JOIN core.organizations o ON o.id=r.organization_id ${where} ORDER BY r.name ASC LIMIT $${values.length-1} OFFSET $${values.length}`, values),
+            pool.query(`SELECT COUNT(*)::int AS count FROM rbac.roles r ${where}`, values.slice(0,-2)),
+        ]);
+        return jsonResponse({ status: true, message: "Roles retrieved successfully", data: rows.rows, pagination: { page, limit, total: count.rows[0].count } });
 
     } catch (error) {
         console.error("Internal Server Error || GET -> /api/rbac/roles", error);
@@ -111,208 +94,49 @@ export const GET = async (): Promise<NextResponse> => {
  */
 export const POST = async (request: NextRequest): Promise<NextResponse> => {
     try {
-        // Check user authentication
-        const user = await getCurrentUser();
-
-        if (!user) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Unauthorized"
-                },
-                401
-            );
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
+        const body = await readJson(request);
+        if (!body) return badRequest("Invalid JSON request body");
+        const name = typeof body.name === "string" ? body.name.trim() : "";
+        let organizationId: string | null;
+        if (isAdmin(auth.actor)) {
+            organizationId = auth.actor.organization_id;
+            if (!organizationId) return jsonResponse({ status: false, message: "Organization context is missing" }, 403);
+        } else {
+            organizationId = body.organizationId === null || body.organizationId === undefined ? null : body.organizationId as string;
+            if (organizationId !== null && !isUuid(organizationId)) return badRequest("Invalid organizationId");
         }
-
-        // Check user authorization
-        if (!["ADMIN", "SUPER ADMIN"].includes(user.role)) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Forbidden"
-                },
-                403
-            );
+        if (!name || name.length > 150) return badRequest("Role name is required");
+        const code = typeof body.code === "string"
+            ? body.code.trim().toUpperCase().replace(/[^A-Z0-9]+/g,"_").replace(/^_+|_+$/g,"")
+            : name.trim().toUpperCase().replace(/[^A-Z0-9]+/g,"_").replace(/^_+|_+$/g,"");
+        if (!code || code.length > 100) return badRequest("Invalid role code");
+        if (organizationId === null && isAdmin(auth.actor)) return forbidden();
+        if (["SUPER_ADMIN","ADMIN"].includes(code)) return jsonResponse({ status:false,message:"Protected system role codes cannot be created" },403);
+        if (organizationId) {
+            const org = await pool.query("SELECT id,status FROM core.organizations WHERE id=$1",[organizationId]);
+            if (!org.rows[0] || org.rows[0].status !== "ACTIVE") return badRequest("Organization not found or inactive");
         }
-
-        // Parse request body
-        let body: Partial<Role>;
+        const client = await pool.connect();
         try {
-            body = await request.json();
-        } catch {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Invalid JSON request body"
-                },
-                400
+            await client.query("BEGIN");
+            const result = await client.query(
+                `INSERT INTO rbac.roles(organization_id,name,code,description,role_type,is_system,is_active,created_by,updated_by)
+                 VALUES($1,$2,$3,$4,'CUSTOM',FALSE,$5,$6,$6) RETURNING *`,
+                [organizationId,name,code,typeof body.description==="string"?body.description.trim():null,typeof body.isActive==="boolean"?body.isActive:true,auth.actor.id],
             );
-        }
-
-        const { name, code, description, is_active } = body;
-
-        // Validate request body
-        if (!name || typeof name !== "string") {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Role name is required"
-                },
-                400
-            );
-        }
-
-        const trimmedName = name.trim();
-        if (trimmedName.length === 0) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Role name is required"
-                },
-                400
-            );
-        }
-
-        if (trimmedName.length > 150) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Role name must be at most 150 characters"
-                },
-                400
-            );
-        }
-
-        if (description !== undefined && typeof description !== "string") {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Description must be a string"
-                },
-                400
-            );
-        }
-
-        if (is_active !== undefined && typeof is_active !== "boolean") {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "is_active must be a boolean"
-                },
-                400
-            );
-        }
-
-        if (code !== undefined && typeof code !== "string") {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Role code must be a string"
-                },
-                400
-            );
-        }
-
-        const roleCode = (
-            code && typeof code === "string"
-                ? code
-                : trimmedName
-        )
-            .trim()
-            .toUpperCase()
-            .replace(/[^A-Z0-9]+/g, "_")
-            .replace(/^_+|_+$/g, "");
-
-        if (!roleCode || roleCode.length > 100) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Role code must contain 1 to 100 letters, numbers, or underscores"
-                },
-                400
-            );
-        }
-
-        if (["SUPER_ADMIN", "ADMIN"].includes(roleCode)) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Protected system role codes cannot be created through this endpoint"
-                },
-                403
-            );
-        }
-
-        // Create role
-        let createRole;
-        try {
-            createRole = await pool.query(
-                `INSERT INTO rbac.roles (
-                    organization_id,
-                    name,
-                    code,
-                    description,
-                    role_type,
-                    is_system,
-                    is_active,
-                    created_by,
-                    updated_by
-                 )
-                 VALUES ($1, $2, $3, $4, 'CUSTOM', FALSE, $5, $6, $6)
-                 RETURNING *`,
-                [
-                    user.organization_id,
-                    trimmedName,
-                    roleCode,
-                    description?.trim() || null,
-                    is_active ?? true,
-                    user.id,
-                ]
-            );
+            await client.query("COMMIT");
+            await audit(auth.actor,"ROLE_CREATED","rbac.roles",result.rows[0].id,null,result.rows[0]);
+            return jsonResponse({status:true,message:"Role created successfully",data:result.rows[0]},201);
         } catch (error) {
-            const dbError = error as { code?: string };
-
-            if (dbError.code === "23505") {
-                return jsonResponse(
-                    {
-                        status: false,
-                        message: "A role with this code already exists in the organization",
-                    },
-                    409
-                );
-            }
-
-            if (dbError.code === "23503") {
-                return jsonResponse(
-                    {
-                        status: false,
-                        message: "The organization or current user is invalid",
-                    },
-                    400
-                );
-            }
-
-            if (dbError.code === "22P02") {
-                return jsonResponse(
-                    {
-                        status: false,
-                        message: "Invalid organization ID",
-                    },
-                    400
-                );
-            }
-
+            await client.query("ROLLBACK");
+            const dbError = error as {code?:string};
+            if(dbError.code==="23505")return jsonResponse({status:false,message:"A role with this code already exists in the scope"},409);
             throw error;
+        } finally {
+            client.release();
         }
-
-        return jsonResponse(
-            {
-                status: true,
-                message: "Role created successfully",
-                data: createRole.rows[0]
-            },
-            201
-        );
 
     } catch (error) {
         console.error("Internal Server Error:", error);
