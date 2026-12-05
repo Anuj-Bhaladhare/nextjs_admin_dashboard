@@ -103,7 +103,15 @@ export const administrationItems: NavItem[] = [
   {
     icon: <LockIcon className="size-6" />,
     key: "rolePermissionManagement",
-    path: "/role-permission-management",
+    subItems: [
+      { key: "rbacDashboard", path: "/role-permission-management" },
+      { key: "roleManagement", path: "/role-permission-management/role-management" },
+      { key: "permissionManagement", path: "/role-permission-management/permission-management" },
+      { key: "moduleManagement", path: "/role-permission-management/module-management" },
+      { key: "rolePermissionAssignment", path: "/role-permission-management/role-permission-assignment" },
+      { key: "delegationPermissionGrants", path: "/role-permission-management/delegation-permission-grants" },
+      { key: "roleRelationshipsAccessInsights", path: "/role-permission-management/role-relationships-access-insights" },
+    ],
   },
   {
     icon: <LockIcon className="size-6" />,
