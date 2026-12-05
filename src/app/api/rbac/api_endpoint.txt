@@ -9,7 +9,6 @@
 7	GET	        /modules/:moduleId/permissions	    List permissions belonging to a module
 
 
-
 # ------------ rbac.permissions ---------------
 8	GET	        /permissions	                        List permissions
 9	GET	        /permissions/:permissionId	            Get permission details
@@ -18,8 +17,6 @@
 12	PATCH	    /permissions/:permissionId/status	    Activate/deactivate permission
 13	GET	        /permissions/:permissionId/roles	    Get roles containing permission
 14	GET	        /permissions/catalog	                Return grouped permission catalog
-
-
 
 
 # ------------ rbac.roles ---------------
@@ -36,16 +33,12 @@
 25	GET	        /roles/:roleId/summary	                Get complete role summary
 
 
-
-
 # ------------ rbac.role_permissions ---------------
 26	GET	        /roles/:roleId/permissions	                    List assigned permissions
 27	PUT	        /roles/:roleId/permissions	                    Replace the role's permission set
 28	POST	    /roles/:roleId/permissions	                    Add permissions to role
 29	DELETE	    /roles/:roleId/permissions/:permissionId	    Remove one permission
 30	POST	    /roles/:roleId/permissions/validate	            Validate proposed permissions before saving
-
-
 
 
 # ------------ rbac.role_delegations ---------------
@@ -56,8 +49,6 @@
 35	DELETE	    /delegations/:delegationId	    Remove delegation rule
 
 
-
-
 # ------------ rbac.role_permission_grants ---------------
 36	GET	        /permission-grants	                List permission grants
 37	POST	    /permission-grants	                Create a permission grant
@@ -66,15 +57,12 @@
 40	POST	    /permission-grants/validate	        Validate permission grant proposal
 
 
-
-
 # ------------ rbac.role_inheritance ---------------
 41	GET	        /role-inheritance	                    List inheritance relationships
 42	POST	    /role-inheritance	                    Create inheritance relationship
 43	GET	        /role-inheritance/:inheritanceId	    Get relationship details
 44	DELETE	    /role-inheritance/:inheritanceId	    Remove inheritance
 45	POST	    /role-inheritance/validate	            Validate inheritance proposal
-
 
 
 H. Role Insights & Dependency APIs
