@@ -35,6 +35,7 @@ export default function SidebarMenuItem({
     nav.subItems?.some(
       (subItem) =>
         subItem.path === pathname ||
+        pathname.startsWith(`${subItem.path}/`) ||
         (subItem.path === "/ai-settings" && pathname.startsWith("/ai-settings")),
     ),
   );
@@ -94,6 +95,7 @@ export default function SidebarMenuItem({
                   subItem={subItem}
                   isActive={
                     subItem.path === pathname ||
+                    pathname.startsWith(`${subItem.path}/`) ||
                     (subItem.path === "/ai-settings" &&
                       pathname.startsWith("/ai-settings"))
                   }

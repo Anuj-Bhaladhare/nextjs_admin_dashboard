@@ -27,6 +27,7 @@ const findMatchingSubmenu = (path: string) => {
         nav.subItems?.some(
           (subItem) =>
             subItem.path === path ||
+            path.startsWith(`${subItem.path}/`) ||
             (subItem.path === "/ai-settings" && path.startsWith("/ai-settings")),
         )
       ) {

@@ -1,14 +1,11 @@
-import RolePermissionManagement from "./workspace";
+import React from 'react'
 
-export default function RbacDashboardPage() {
-  return <RolePermissionManagement key="dashboard" activePage="dashboard" />;
+const RolePermissionManagement = () => {
+  return (
+    <div>
+      RolePermissionManagement
+    </div>
+  )
 }
 
-
-/**
- * Role and Permission Management Page
- * UI page ko proper structure way me design karo 
- * saare API use hona chahiye aisa kuc kar
- */
-
-// ise padho ok
+export default RolePermissionManagement
