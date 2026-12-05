@@ -3,7 +3,7 @@ import React from 'react'
 const RolePermissionManagement = () => {
   return (
     <div>
-      RolePermissionManagement this is chage
+      RolePermissionManagement
     </div>
   )
 }
