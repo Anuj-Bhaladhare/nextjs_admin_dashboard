@@ -169,36 +169,3 @@ export const POST = async (request:NextRequest,{params}:{params:Promise<{roleId:
         );
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-// // ==========================================================
-// // Get direct permissions
-// export const GET = async () => {
-//     try {
-
-//         console.log("Get direct permissions");
-
-//     } catch (error) {
-//         console.error("Internal Server Error", error);
-//         return jsonResponse(
-//             {
-//                 status: false,
-//                 message: "Internal Server Error"
-//             }, 
-//             500
-//         );
-//     }
-// }
-
-
-

@@ -33,12 +33,7 @@ export const GET = async (
 ) => {
     try {
         const { roleId } = await params;
-
-        console.log("roleId=============>", roleId, isUuid(roleId));
-
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-
-
         const auth=await requireActor();if("response"in auth)return auth.response;
         const role=await roleVisibleTo(auth.actor,roleId);if(!role)return jsonResponse({status:false,message:"Role not found"},404);
         const values:unknown[]=[roleId];let scope="";
