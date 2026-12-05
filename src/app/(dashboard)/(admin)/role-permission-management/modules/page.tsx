@@ -29,8 +29,8 @@ import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components
 import { Textarea } from "@/components/ui/textarea";
 
 import { RbacPageHeader } from "../components/rbac-page-header";
+import { useRbacMockState } from "../components/rbac-mock-state-provider";
 import { RbacStatusBadge } from "../components/rbac-status-badge";
-import { modules as initialModules, permissions } from "../mock-data";
 import type { RbacModule, RbacStatus } from "../types/rbac";
 
 type StatusFilter = RbacStatus | "all";
@@ -122,9 +122,11 @@ function getDescendantIds(
 }
 
 export default function ModulesPage() {
-  const [moduleRecords, setModuleRecords] = useState<RbacModule[]>(() => [
-    ...initialModules,
-  ]);
+  const {
+    modules: moduleRecords,
+    setModules: setModuleRecords,
+    permissions,
+  } = useRbacMockState();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("table");

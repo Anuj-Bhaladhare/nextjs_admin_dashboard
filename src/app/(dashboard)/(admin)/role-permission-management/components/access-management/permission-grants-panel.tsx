@@ -1,7 +1,7 @@
 "use client";
 
 import { Eye, Plus, Search, Trash2 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 
 import { Button } from "@/components/ui/button";
@@ -35,12 +35,7 @@ import {
   PermissionGrantFormDialog,
   type PermissionGrantFormValues,
 } from "./permission-grant-form-dialog";
-import {
-  assignedUsers,
-  organizations,
-  permissions,
-  roles,
-} from "../../mock-data";
+import { organizations } from "../../mock-data";
 import type {
   PermissionGrant,
   PermissionGrantTarget,
@@ -50,33 +45,44 @@ import type {
 type StatusFilter = RbacStatus | "all";
 type TargetFilter = PermissionGrantTarget["type"] | "all";
 
-function getPermissionName(permissionId: string) {
-  return (
-    permissions.find((permission) => permission.id === permissionId)?.name ??
-    "Unknown permission"
-  );
-}
-
-function getPermissionKey(permissionId: string) {
-  return permissions.find((permission) => permission.id === permissionId)?.key;
-}
-
-function getOrganizationName(organizationId: string) {
-  return (
-    organizations.find((organization) => organization.id === organizationId)
-      ?.name ?? "Unknown organization"
-  );
-}
-
-function getTargetName(target: PermissionGrantTarget) {
-  return target.type === "role"
-    ? (roles.find((role) => role.id === target.roleId)?.name ?? "Unknown role")
-    : (assignedUsers.find((user) => user.id === target.userId)?.name ??
-        "Unknown user");
-}
-
 export function PermissionGrantsPanel() {
-  const { permissionGrants, setPermissionGrants } = useRbacMockState();
+  const {
+    permissionGrants,
+    setPermissionGrants,
+    permissions,
+    roles,
+    assignedUsers,
+  } = useRbacMockState();
+
+  const getPermissionName = useCallback(
+    (permissionId: string) =>
+      permissions.find((permission) => permission.id === permissionId)?.name ??
+      "Unknown permission",
+    [permissions],
+  );
+
+  const getPermissionKey = useCallback(
+    (permissionId: string) =>
+      permissions.find((permission) => permission.id === permissionId)?.key,
+    [permissions],
+  );
+
+  function getOrganizationName(organizationId: string) {
+    return (
+      organizations.find((organization) => organization.id === organizationId)
+        ?.name ?? "Unknown organization"
+    );
+  }
+
+  const getTargetName = useCallback(
+    (target: PermissionGrantTarget) =>
+      target.type === "role"
+        ? (roles.find((role) => role.id === target.roleId)?.name ??
+          "Unknown role")
+        : (assignedUsers.find((user) => user.id === target.userId)?.name ??
+          "Unknown user"),
+    [assignedUsers, roles],
+  );
   const [search, setSearch] = useState("");
   const [targetFilter, setTargetFilter] = useState<TargetFilter>("all");
   const [organizationFilter, setOrganizationFilter] = useState("all");
@@ -117,6 +123,9 @@ export function PermissionGrantsPanel() {
   }, [
     organizationFilter,
     permissionGrants,
+    getPermissionKey,
+    getPermissionName,
+    getTargetName,
     search,
     statusFilter,
     targetFilter,

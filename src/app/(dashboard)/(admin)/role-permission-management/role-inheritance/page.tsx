@@ -34,8 +34,8 @@ import { Link } from "@/i18n/navigation";
 import { useRbacMockState } from "../components/rbac-mock-state-provider";
 import { RbacPageHeader } from "../components/rbac-page-header";
 import { RbacStatusBadge } from "../components/rbac-status-badge";
-import { organizations, roles } from "../mock-data";
-import type { RoleInheritance, RbacStatus } from "../types/rbac";
+import { organizations } from "../mock-data";
+import type { RbacRole, RoleInheritance, RbacStatus } from "../types/rbac";
 
 type StatusFilter = RbacStatus | "all";
 type OrganizationFilter = string | "all";
@@ -45,10 +45,6 @@ type RelationshipErrors = {
   organizationId?: string;
   relationship?: string;
 };
-
-function getRoleName(roleId: string) {
-  return roles.find((role) => role.id === roleId)?.name ?? "Unknown role";
-}
 
 function getOrganizationName(organizationId: string) {
   return (
@@ -95,6 +91,7 @@ function validateRelationship(
   parentRoleId: string,
   childRoleId: string,
   organizationId: string,
+  roles: readonly RbacRole[],
   relationships: readonly RoleInheritance[],
 ): RelationshipErrors {
   const errors: RelationshipErrors = {};
@@ -133,7 +130,13 @@ function validateRelationship(
 }
 
 function RoleInheritanceWorkspace() {
-  const { roleInheritances, setRoleInheritances } = useRbacMockState();
+  const { roles, roleInheritances, setRoleInheritances } =
+    useRbacMockState();
+
+  function getRoleName(roleId: string) {
+    return roles.find((role) => role.id === roleId)?.name ?? "Unknown role";
+  }
+
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [organizationFilter, setOrganizationFilter] =
@@ -169,7 +172,7 @@ function RoleInheritanceWorkspace() {
 
       return matchesSearch && matchesStatus && matchesOrganization;
     });
-  }, [organizationFilter, roleInheritances, search, statusFilter]);
+  }, [organizationFilter, roleInheritances, roles, search, statusFilter]);
 
   function resetForm() {
     setParentRoleId("");
@@ -188,6 +191,7 @@ function RoleInheritanceWorkspace() {
       parentRoleId,
       childRoleId,
       organizationId,
+      roles,
       roleInheritances,
     );
     setFormErrors(errors);

@@ -40,18 +40,10 @@ import { Link, useRouter } from "@/i18n/navigation";
 
 import { useRbacMockState } from "../rbac-mock-state-provider";
 import { RbacStatusBadge } from "../rbac-status-badge";
-import {
-  assignedUsers,
-  directRolePermissions,
-  modules,
-  organizations,
-  permissions,
-  roles as initialRoles,
-} from "../../mock-data";
+import { organizations } from "../../mock-data";
 import type {
   EffectivePermissionAssignment,
   RbacPermission,
-  RbacRole,
   RbacStatus,
 } from "../../types/rbac";
 import {
@@ -165,7 +157,8 @@ function DetailValue({
 }
 
 function RelatedRoleLink({ roleId }: { roleId: string }) {
-  const relatedRole = initialRoles.find((role) => role.id === roleId);
+  const { roles } = useRbacMockState();
+  const relatedRole = roles.find((role) => role.id === roleId);
 
   if (!relatedRole) {
     return <span className="text-gray-500 dark:text-gray-400">Unknown role</span>;
@@ -204,23 +197,28 @@ function PermissionSourceBadge({
 
 export function RoleDetailsWorkspace({ roleId }: RoleDetailsWorkspaceProps) {
   const router = useRouter();
-  const { delegations, permissionGrants, roleInheritances } =
-    useRbacMockState();
-  const [roleRecords, setRoleRecords] = useState<RbacRole[]>(() => [
-    ...initialRoles,
-  ]);
+  const {
+    roles: roleRecords,
+    setRoles: setRoleRecords,
+    modules,
+    permissions,
+    directRolePermissions,
+    setDirectRolePermissions,
+    assignedUsers,
+    delegations,
+    permissionGrants,
+    roleInheritances,
+  } = useRbacMockState();
   const role = roleRecords.find((record) => record.id === roleId);
-  const [directPermissionIds, setDirectPermissionIds] = useState<string[]>(
+  const directPermissionIds = useMemo(
     () =>
       directRolePermissions
         .filter((assignment) => assignment.roleId === roleId)
         .map((assignment) => assignment.permissionId),
+    [directRolePermissions, roleId],
   );
-  const [draftPermissionIds, setDraftPermissionIds] = useState<string[]>(
-    () =>
-      directRolePermissions
-        .filter((assignment) => assignment.roleId === roleId)
-        .map((assignment) => assignment.permissionId),
+  const [draftPermissionIds, setDraftPermissionIds] = useState<string[] | null>(
+    null,
   );
   const [permissionSearch, setPermissionSearch] = useState("");
   const [editingPermissions, setEditingPermissions] = useState(false);
@@ -330,7 +328,14 @@ export function RoleDetailsWorkspace({ roleId }: RoleDetailsWorkspaceProps) {
       ...inheritedItems,
       ...grantedItems,
     ];
-  }, [directPermissionIds, permissionGrants, roleId, roleInheritances]);
+  }, [
+    directPermissionIds,
+    directRolePermissions,
+    permissionGrants,
+    permissions,
+    roleId,
+    roleInheritances,
+  ]);
   const roleGrants = permissionGrants.filter(
     (grant) => grant.target.type === "role" && grant.target.roleId === roleId,
   );
@@ -386,23 +391,33 @@ export function RoleDetailsWorkspace({ roleId }: RoleDetailsWorkspaceProps) {
   }
 
   function togglePermission(permissionId: string, checked: boolean) {
-    setDraftPermissionIds((current) =>
-      checked
-        ? current.includes(permissionId)
-          ? current
-          : [...current, permissionId]
-        : current.filter((id) => id !== permissionId),
-    );
+    setDraftPermissionIds((current) => {
+      const selectedIds = current ?? directPermissionIds;
+      return checked
+        ? selectedIds.includes(permissionId)
+          ? selectedIds
+          : [...selectedIds, permissionId]
+        : selectedIds.filter((id) => id !== permissionId);
+    });
   }
 
   function savePermissions() {
-    setDirectPermissionIds(draftPermissionIds);
+    if (draftPermissionIds) {
+      setDirectRolePermissions((current) => [
+        ...current.filter((assignment) => assignment.roleId !== roleId),
+        ...draftPermissionIds.map((permissionId) => ({
+          roleId,
+          permissionId,
+        })),
+      ]);
+    }
+    setDraftPermissionIds(null);
     setEditingPermissions(false);
     toast.success("Permission assignments updated for this session.");
   }
 
   function cancelPermissionEdit() {
-    setDraftPermissionIds(directPermissionIds);
+    setDraftPermissionIds(null);
     setEditingPermissions(false);
   }
 
@@ -728,7 +743,9 @@ export function RoleDetailsWorkspace({ roleId }: RoleDetailsWorkspaceProps) {
                     <ul className="divide-y divide-gray-100 dark:divide-gray-800">
                       {items.map((permission) => {
                         const checked = editingPermissions
-                          ? draftPermissionIds.includes(permission.id)
+                            ? (draftPermissionIds ?? directPermissionIds).includes(
+                                permission.id,
+                              )
                           : directPermissionIds.includes(permission.id);
 
                         return (

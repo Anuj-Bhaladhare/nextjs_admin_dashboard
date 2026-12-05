@@ -1,7 +1,7 @@
 "use client";
 
 import { Eye, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 
 import { Button } from "@/components/ui/button";
@@ -31,11 +31,7 @@ import {
 
 import { RbacStatusBadge } from "../rbac-status-badge";
 import { useRbacMockState } from "../rbac-mock-state-provider";
-import {
-  organizations,
-  permissions,
-  roles,
-} from "../../mock-data";
+import { organizations } from "../../mock-data";
 import type { Delegation, RbacStatus } from "../../types/rbac";
 import {
   DelegationFormDialog,
@@ -48,27 +44,37 @@ type FormDialogState =
   | { mode: "edit"; delegationId: string }
   | null;
 
-function getRoleName(roleId: string) {
-  return roles.find((role) => role.id === roleId)?.name ?? "Unknown role";
-}
-
-function getOrganizationName(organizationId: string) {
-  return (
-    organizations.find((organization) => organization.id === organizationId)
-      ?.name ?? "Unknown organization"
-  );
-}
-
-function getPermissionNames(permissionIds: string[]) {
-  return permissionIds.map(
-    (permissionId) =>
-      permissions.find((permission) => permission.id === permissionId)?.name ??
-      "Unknown permission",
-  );
-}
-
 export function DelegationsPanel() {
-  const { delegations, setDelegations } = useRbacMockState();
+  const {
+    delegations,
+    setDelegations,
+    roles,
+    permissions,
+  } = useRbacMockState();
+
+  const getRoleName = useCallback(
+    (roleId: string) =>
+      roles.find((role) => role.id === roleId)?.name ?? "Unknown role",
+    [roles],
+  );
+
+  function getOrganizationName(organizationId: string) {
+    return (
+      organizations.find((organization) => organization.id === organizationId)
+        ?.name ?? "Unknown organization"
+    );
+  }
+
+  const getPermissionNames = useCallback(
+    (permissionIds: string[]) =>
+      permissionIds.map(
+        (permissionId) =>
+          permissions.find((permission) => permission.id === permissionId)
+            ?.name ?? "Unknown permission",
+      ),
+    [permissions],
+  );
+
   const [search, setSearch] = useState("");
   const [organizationFilter, setOrganizationFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -99,7 +105,14 @@ export function DelegationsPanel() {
 
       return matchesSearch && matchesOrganization && matchesStatus;
     });
-  }, [delegations, organizationFilter, search, statusFilter]);
+  }, [
+    delegations,
+    getPermissionNames,
+    getRoleName,
+    organizationFilter,
+    search,
+    statusFilter,
+  ]);
 
   const editingDelegation =
     formDialog?.mode === "edit"

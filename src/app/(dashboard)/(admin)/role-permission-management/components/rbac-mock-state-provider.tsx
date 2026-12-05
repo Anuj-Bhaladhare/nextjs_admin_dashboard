@@ -11,17 +11,39 @@ import {
 } from "react";
 
 import {
+  assignedUsers as initialAssignedUsers,
   delegations as initialDelegations,
+  directRolePermissions as initialDirectRolePermissions,
+  modules as initialModules,
   permissionGrants as initialPermissionGrants,
+  permissions as initialPermissions,
+  roles as initialRoles,
   roleInheritances as initialRoleInheritances,
 } from "../mock-data";
 import type {
+  AssignedUser,
   Delegation,
   PermissionGrant,
+  RbacModule,
+  RbacPermission,
+  RbacRole,
   RoleInheritance,
+  RolePermissionAssignment,
 } from "../types/rbac";
 
 interface RbacMockState {
+  modules: RbacModule[];
+  setModules: Dispatch<SetStateAction<RbacModule[]>>;
+  permissions: RbacPermission[];
+  setPermissions: Dispatch<SetStateAction<RbacPermission[]>>;
+  roles: RbacRole[];
+  setRoles: Dispatch<SetStateAction<RbacRole[]>>;
+  directRolePermissions: RolePermissionAssignment[];
+  setDirectRolePermissions: Dispatch<
+    SetStateAction<RolePermissionAssignment[]>
+  >;
+  assignedUsers: AssignedUser[];
+  setAssignedUsers: Dispatch<SetStateAction<AssignedUser[]>>;
   roleInheritances: RoleInheritance[];
   setRoleInheritances: Dispatch<SetStateAction<RoleInheritance[]>>;
   delegations: Delegation[];
@@ -33,6 +55,17 @@ interface RbacMockState {
 const RbacMockStateContext = createContext<RbacMockState | null>(null);
 
 export function RbacMockStateProvider({ children }: { children: ReactNode }) {
+  const [modules, setModules] = useState<RbacModule[]>(() => [...initialModules]);
+  const [permissions, setPermissions] = useState<RbacPermission[]>(() => [
+    ...initialPermissions,
+  ]);
+  const [roles, setRoles] = useState<RbacRole[]>(() => [...initialRoles]);
+  const [directRolePermissions, setDirectRolePermissions] = useState<
+    RolePermissionAssignment[]
+  >(() => [...initialDirectRolePermissions]);
+  const [assignedUsers, setAssignedUsers] = useState<AssignedUser[]>(() => [
+    ...initialAssignedUsers,
+  ]);
   const [roleInheritances, setRoleInheritances] = useState<RoleInheritance[]>(
     () => [...initialRoleInheritances],
   );
@@ -44,6 +77,16 @@ export function RbacMockStateProvider({ children }: { children: ReactNode }) {
   );
   const value = useMemo(
     () => ({
+      modules,
+      setModules,
+      permissions,
+      setPermissions,
+      roles,
+      setRoles,
+      directRolePermissions,
+      setDirectRolePermissions,
+      assignedUsers,
+      setAssignedUsers,
       roleInheritances,
       setRoleInheritances,
       delegations,
@@ -51,7 +94,16 @@ export function RbacMockStateProvider({ children }: { children: ReactNode }) {
       permissionGrants,
       setPermissionGrants,
     }),
-    [delegations, permissionGrants, roleInheritances],
+    [
+      assignedUsers,
+      delegations,
+      directRolePermissions,
+      modules,
+      permissionGrants,
+      permissions,
+      roleInheritances,
+      roles,
+    ],
   );
 
   return (

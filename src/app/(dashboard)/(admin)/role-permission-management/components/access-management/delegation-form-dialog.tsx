@@ -21,7 +21,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { organizations, modules, permissions, roles } from "../../mock-data";
+import { organizations } from "../../mock-data";
+import { useRbacMockState } from "../rbac-mock-state-provider";
 import type { Delegation } from "../../types/rbac";
 
 export interface DelegationFormValues {
@@ -53,6 +54,7 @@ export function DelegationFormDialog({
   onOpenChange,
   onSave,
 }: DelegationFormDialogProps) {
+  const { modules, permissions, roles } = useRbacMockState();
   const [values, setValues] = useState<DelegationFormValues>(() =>
     mode === "edit" && delegation
       ? {

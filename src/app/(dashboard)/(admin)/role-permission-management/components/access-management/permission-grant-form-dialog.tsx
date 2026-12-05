@@ -20,12 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import {
-  assignedUsers,
-  organizations,
-  permissions,
-  roles,
-} from "../../mock-data";
+import { organizations } from "../../mock-data";
+import { useRbacMockState } from "../rbac-mock-state-provider";
 import type { PermissionGrantTarget } from "../../types/rbac";
 
 export interface PermissionGrantFormValues {
@@ -51,6 +47,7 @@ export function PermissionGrantFormDialog({
   onOpenChange,
   onSave,
 }: PermissionGrantFormDialogProps) {
+  const { assignedUsers, permissions, roles } = useRbacMockState();
   const [permissionId, setPermissionId] = useState("");
   const [targetType, setTargetType] =
     useState<PermissionGrantTarget["type"]>("role");

@@ -40,23 +40,17 @@ import {
 import { useRouter } from "@/i18n/navigation";
 
 import { RbacPageHeader } from "../components/rbac-page-header";
+import { useRbacMockState } from "../components/rbac-mock-state-provider";
 import { RbacStatusBadge } from "../components/rbac-status-badge";
 import { PermissionMatrixDialog } from "../components/roles/permission-matrix-dialog";
 import {
   RoleFormDialog,
   type RoleFormValues,
 } from "../components/roles/role-form-dialog";
-import {
-  directRolePermissions as initialAssignments,
-  modules,
-  organizations,
-  permissions,
-  roles as initialRoles,
-} from "../mock-data";
+import { organizations } from "../mock-data";
 import type {
   RbacRole,
   RbacStatus,
-  RolePermissionAssignment,
   RoleType,
 } from "../types/rbac";
 
@@ -85,12 +79,19 @@ function formatUpdatedDate(date: string) {
 
 export default function RolesPage() {
   const router = useRouter();
-  const [roleRecords, setRoleRecords] = useState<RbacRole[]>(() => [
-    ...initialRoles,
-  ]);
-  const [rolePermissions, setRolePermissions] = useState<
-    RolePermissionAssignment[]
-  >(() => [...initialAssignments]);
+  const {
+    roles: roleRecords,
+    setRoles: setRoleRecords,
+    directRolePermissions: rolePermissions,
+    setDirectRolePermissions: setRolePermissions,
+    modules,
+    permissions,
+    assignedUsers,
+    setAssignedUsers,
+    setRoleInheritances,
+    setDelegations,
+    setPermissionGrants,
+  } = useRbacMockState();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<RoleTypeFilter>("all");
   const [organizationFilter, setOrganizationFilter] =
@@ -225,13 +226,48 @@ export default function RolesPage() {
         `${pendingRole.name} is now ${nextStatus} for this session.`,
       );
     } else if (pendingRole.type === "custom") {
+      const assignedUserIds = new Set(
+        assignedUsers
+          .filter((user) => user.roleId === pendingRole.id)
+          .map((user) => user.id),
+      );
       setRoleRecords((current) =>
         current.filter((role) => role.id !== pendingRole.id),
       );
       setRolePermissions((current) =>
         current.filter((assignment) => assignment.roleId !== pendingRole.id),
       );
-      toast.success("Custom role removed for this session.");
+      setAssignedUsers((current) =>
+        current.filter((user) => user.roleId !== pendingRole.id),
+      );
+      setRoleInheritances((current) =>
+        current.filter(
+          (relationship) =>
+            relationship.parentRoleId !== pendingRole.id &&
+            relationship.childRoleId !== pendingRole.id,
+        ),
+      );
+      setDelegations((current) =>
+        current.filter(
+          (delegation) =>
+            delegation.sourceRoleId !== pendingRole.id &&
+            delegation.targetRoleId !== pendingRole.id,
+        ),
+      );
+      setPermissionGrants((current) =>
+        current.filter(
+          (grant) =>
+            !(
+              grant.target.type === "role" &&
+              grant.target.roleId === pendingRole.id
+            ) &&
+            !(
+              grant.target.type === "user" &&
+              assignedUserIds.has(grant.target.userId)
+            ),
+        ),
+      );
+      toast.success("Custom role and related mock records removed.");
     } else {
       toast.error("System roles cannot be deleted.");
     }
