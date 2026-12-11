@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
 import { badRequest, isUuid, pool, requireActor, roleVisibleTo } from "../../../_lib";
@@ -34,14 +33,16 @@ import { badRequest, isUuid, pool, requireActor, roleVisibleTo } from "../../../
  *         description: Internal server error.
  */
 export const GET = async (
-    _request:NextRequest,
-    {params}:{params:Promise<{roleId:string}>}
+    _request: NextRequest,
+    { params }: { params: Promise<{ roleId: string }> },
 ): Promise<NextResponse> => {
     try {
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-        const auth=await requireActor();if("response"in auth)return auth.response;
-        const role=await roleVisibleTo(auth.actor,roleId);if(!role)return jsonResponse({status:false,message:"Role not found"},404);
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
+        const role = await roleVisibleTo(auth.actor, roleId);
+        if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
 
         const response = await pool.query(
             `
@@ -103,16 +104,16 @@ export const GET = async (
                 FROM rbac.roles r
                 WHERE r.id = $1
             `,
-            [roleId]
+            [roleId],
         );
 
         if (response.rows.length === 0) {
             return jsonResponse(
                 {
                     status: false,
-                    message: "Role not found"
+                    message: "Role not found",
                 },
-                404
+                404,
             );
         }
 
@@ -120,19 +121,18 @@ export const GET = async (
             {
                 status: true,
                 message: "Role usage and dependencies retrieved successfully",
-                data: response.rows[0]
+                data: response.rows[0],
             },
-            200
+            200,
         );
-
     } catch (error) {
         console.error("Internal Server Error", error);
         return jsonResponse(
             {
                 status: false,
-                message: "Internal Server Error"
-            }, 
-            500
+                message: "Internal Server Error",
+            },
+            500,
         );
     }
-}
+};

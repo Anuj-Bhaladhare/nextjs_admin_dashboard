@@ -1,8 +1,6 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
 import { badRequest, isUuid, pool, requireActor, roleVisibleTo } from "../../../_lib";
-
 
 // Get effective permissions
 /**
@@ -28,13 +26,19 @@ import { badRequest, isUuid, pool, requireActor, roleVisibleTo } from "../../../
  *       '500':
  *         description: Internal server error.
  */
-export const GET = async (_request:NextRequest,{params}:{params:Promise<{roleId:string}>}) => {
+export const GET = async (_request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
-        const auth=await requireActor();if("response"in auth)return auth.response;
-        const {roleId}=await params;if(!isUuid(roleId))return badRequest("Invalid role ID");
-        const role=await roleVisibleTo(auth.actor,roleId);if(!role)return jsonResponse({status:false,message:"Role not found"},404);
-        const direct=await pool.query(`SELECT p.* FROM rbac.role_permissions rp JOIN rbac.permissions p ON p.id=rp.permission_id WHERE rp.role_id=$1 AND p.is_active=TRUE`,[roleId]);
-        const inherited=await pool.query(
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
+        const { roleId } = await params;
+        if (!isUuid(roleId)) return badRequest("Invalid role ID");
+        const role = await roleVisibleTo(auth.actor, roleId);
+        if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
+        const direct = await pool.query(
+            `SELECT p.* FROM rbac.role_permissions rp JOIN rbac.permissions p ON p.id=rp.permission_id WHERE rp.role_id=$1 AND p.is_active=TRUE`,
+            [roleId],
+        );
+        const inherited = await pool.query(
             `WITH RECURSIVE descendants AS (
                SELECT parent_role_id,child_role_id,1 AS depth FROM rbac.role_inheritance WHERE child_role_id=$1
                UNION ALL
@@ -43,16 +47,28 @@ export const GET = async (_request:NextRequest,{params}:{params:Promise<{roleId:
              SELECT DISTINCT p.* FROM descendants d JOIN rbac.role_permissions rp ON rp.role_id=d.parent_role_id JOIN rbac.permissions p ON p.id=rp.permission_id WHERE p.is_active=TRUE`,
             [roleId],
         );
-        const map=new Map<string,unknown>();direct.rows.forEach(r=>map.set(r.id,r));inherited.rows.forEach(r=>map.set(r.id,r));
-        return jsonResponse({status:true,message:"Effective permissions retrieved successfully",data:{roleId,directPermissions:direct.rows,inheritedPermissions:inherited.rows,effectivePermissions:[...map.values()],permissionCount:map.size}});
+        const map = new Map<string, unknown>();
+        direct.rows.forEach((r) => map.set(r.id, r));
+        inherited.rows.forEach((r) => map.set(r.id, r));
+        return jsonResponse({
+            status: true,
+            message: "Effective permissions retrieved successfully",
+            data: {
+                roleId,
+                directPermissions: direct.rows,
+                inheritedPermissions: inherited.rows,
+                effectivePermissions: [...map.values()],
+                permissionCount: map.size,
+            },
+        });
     } catch (error) {
         console.error("Internal Server Error", error);
         return jsonResponse(
             {
                 status: false,
-                message: "Internal Server Error"
-            }, 
-            500
+                message: "Internal Server Error",
+            },
+            500,
         );
     }
-}
+};

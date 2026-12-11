@@ -1,8 +1,6 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
 import { badRequest, isUuid, pagination, pool, requireActor } from "../../../_lib";
-
 
 // List permissions belonging to a module
 /**
@@ -30,24 +28,35 @@ import { badRequest, isUuid, pagination, pool, requireActor } from "../../../_li
  */
 export const GET = async (request: NextRequest, { params }: { params: Promise<{ moduleId: string }> }) => {
     try {
-        const auth = await requireActor(); if ("response" in auth) return auth.response;
-        const { moduleId } = await params; if (!isUuid(moduleId)) return badRequest("Invalid module ID");
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
+        const { moduleId } = await params;
+        if (!isUuid(moduleId)) return badRequest("Invalid module ID");
         const { page, limit, offset } = pagination(request);
         const moduleRecord = await pool.query("SELECT id FROM rbac.modules WHERE id=$1", [moduleId]);
         if (!moduleRecord.rows[0]) return jsonResponse({ status: false, message: "Module not found" }, 404);
         const [rows, count] = await Promise.all([
-            pool.query("SELECT * FROM rbac.permissions WHERE module_id=$1 ORDER BY name ASC LIMIT $2 OFFSET $3", [moduleId, limit, offset]),
+            pool.query("SELECT * FROM rbac.permissions WHERE module_id=$1 ORDER BY name ASC LIMIT $2 OFFSET $3", [
+                moduleId,
+                limit,
+                offset,
+            ]),
             pool.query("SELECT COUNT(*)::int AS count FROM rbac.permissions WHERE module_id=$1", [moduleId]),
         ]);
-        return jsonResponse({ status: true, message: "Module permissions retrieved successfully", data: rows.rows, pagination: { page, limit, total: count.rows[0].count } });
+        return jsonResponse({
+            status: true,
+            message: "Module permissions retrieved successfully",
+            data: rows.rows,
+            pagination: { page, limit, total: count.rows[0].count },
+        });
     } catch (error) {
         console.error("Internal Server Error", error);
         return jsonResponse(
             {
                 status: false,
-                message: "Internal Server Error"
-            }, 
-            500
+                message: "Internal Server Error",
+            },
+            500,
         );
     }
-}
+};

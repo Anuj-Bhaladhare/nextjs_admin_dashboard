@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
 import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, requireActor } from "../../_lib";
 
-
 // Get module details
 /**
  * @swagger
@@ -29,7 +28,8 @@ import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, requireActor }
  */
 export const GET = async (_request: NextRequest, { params }: { params: Promise<{ moduleId: string }> }) => {
     try {
-        const auth = await requireActor(); if ("response" in auth) return auth.response;
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
         const { moduleId } = await params;
         if (!isUuid(moduleId)) return badRequest("Invalid module ID");
         const result = await pool.query("SELECT * FROM rbac.modules WHERE id = $1", [moduleId]);
@@ -40,15 +40,12 @@ export const GET = async (_request: NextRequest, { params }: { params: Promise<{
         return jsonResponse(
             {
                 status: false,
-                message: "Internal Server Error"
-            }, 
-            500
+                message: "Internal Server Error",
+            },
+            500,
         );
     }
-}
-
-
-
+};
 
 // Update module metadata
 /**
@@ -85,19 +82,22 @@ export const GET = async (_request: NextRequest, { params }: { params: Promise<{
  */
 export const PATCH = async (request: NextRequest, { params }: { params: Promise<{ moduleId: string }> }) => {
     try {
-        const auth = await requireActor(); if ("response" in auth) return auth.response;
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
         if (!isSuperAdmin(auth.actor)) return jsonResponse({ status: false, message: "Forbidden" }, 403);
         const { moduleId } = await params;
         if (!isUuid(moduleId)) return badRequest("Invalid module ID");
         const oldResult = await pool.query("SELECT * FROM rbac.modules WHERE id = $1", [moduleId]);
         if (!oldResult.rows[0]) return jsonResponse({ status: false, message: "Module not found" }, 404);
-        const body = await readJson(request); if (!body) return badRequest("Invalid JSON request body");
+        const body = await readJson(request);
+        if (!body) return badRequest("Invalid JSON request body");
         const allowed = ["name", "description", "parentId", "icon", "sortOrder"];
         if (Object.keys(body).some((key) => !allowed.includes(key))) return badRequest("Unknown module update field");
         let parentId = oldResult.rows[0].parent_id;
         if ("parentId" in body) {
             parentId = body.parentId;
-            if (parentId !== null && (typeof parentId !== "string" || !isUuid(parentId))) return badRequest("Invalid parentId");
+            if (parentId !== null && (typeof parentId !== "string" || !isUuid(parentId)))
+                return badRequest("Invalid parentId");
             if (parentId === moduleId) return badRequest("Module cannot be its own parent");
             if (parentId) {
                 const parent = await pool.query("SELECT id FROM rbac.modules WHERE id = $1", [parentId]);
@@ -124,9 +124,9 @@ export const PATCH = async (request: NextRequest, { params }: { params: Promise<
         return jsonResponse(
             {
                 status: false,
-                message: "Internal Server Error"
-            }, 
-            500
+                message: "Internal Server Error",
+            },
+            500,
         );
     }
-}
+};

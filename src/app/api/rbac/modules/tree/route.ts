@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
 import { pool, requireActor } from "../../_lib";
 
-
 // Return hierarchical module tree
 /**
  * @swagger
@@ -21,7 +20,8 @@ import { pool, requireActor } from "../../_lib";
  */
 export const GET = async () => {
     try {
-        const auth = await requireActor(); if ("response" in auth) return auth.response;
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
         const result = await pool.query("SELECT * FROM rbac.modules ORDER BY sort_order ASC, name ASC");
         const byId = new Map(result.rows.map((row) => [row.id, { ...row, children: [] as unknown[] }]));
         const roots: unknown[] = [];
@@ -35,9 +35,9 @@ export const GET = async () => {
         return jsonResponse(
             {
                 status: false,
-                message: "Internal Server Error"
-            }, 
-            500
+                message: "Internal Server Error",
+            },
+            500,
         );
     }
-}
+};
