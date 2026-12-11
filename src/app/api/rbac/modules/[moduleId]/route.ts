@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, requireActor } from "../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson } from "../../_lib";
 
 // Get module details
 /**
@@ -28,7 +29,7 @@ import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, requireActor }
  */
 export const GET = async (_request: NextRequest, { params }: { params: Promise<{ moduleId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.modules.read");
         if ("response" in auth) return auth.response;
         const { moduleId } = await params;
         if (!isUuid(moduleId)) return badRequest("Invalid module ID");
@@ -82,9 +83,9 @@ export const GET = async (_request: NextRequest, { params }: { params: Promise<{
  */
 export const PATCH = async (request: NextRequest, { params }: { params: Promise<{ moduleId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.modules.update");
         if ("response" in auth) return auth.response;
-        if (!isSuperAdmin(auth.actor)) return jsonResponse({ status: false, message: "Forbidden" }, 403);
+        if (!isSuperAdmin(auth.user)) return jsonResponse({ status: false, message: "Forbidden" }, 403);
         const { moduleId } = await params;
         if (!isUuid(moduleId)) return badRequest("Invalid module ID");
         const oldResult = await pool.query("SELECT * FROM rbac.modules WHERE id = $1", [moduleId]);
@@ -117,7 +118,7 @@ export const PATCH = async (request: NextRequest, { params }: { params: Promise<
              WHERE id=$6 RETURNING *`,
             [name.trim(), description, parentId, icon, sortOrder, moduleId],
         );
-        await audit(auth.actor, "MODULE_UPDATED", "rbac.modules", moduleId, oldResult.rows[0], result.rows[0]);
+        await audit(auth.user, "MODULE_UPDATED", "rbac.modules", moduleId, oldResult.rows[0], result.rows[0]);
         return jsonResponse({ status: true, message: "Module metadata updated successfully", data: result.rows[0] });
     } catch (error) {
         console.error("Internal Server Error", error);

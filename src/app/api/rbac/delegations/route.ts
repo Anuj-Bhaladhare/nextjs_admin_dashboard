@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isAdmin, isUuid, pagination, pool, readJson, requireActor } from "../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, delegationColumns, isSuperAdmin, isUuid, pagination, pool, readJson } from "../_lib";
 
 // List delegation rules
 /**
@@ -9,31 +10,45 @@ import { audit, badRequest, isAdmin, isUuid, pagination, pool, readJson, require
  *   get:
  *     tags: [RBAC]
  *     summary: List delegation rules
+ *     description: Every delegation rule of the company; SUPER_ADMIN and ADMIN see all (ARCHITECTURE.md §9).
  *     operationId: listRbacDelegations
  *     security:
  *       - CookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, minimum: 1, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+ *       - in: query
+ *         name: delegatorRoleId
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: targetRoleId
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: isActive
+ *         schema: { type: string, enum: ["true", "false"] }
  *     responses:
  *       '200':
- *         description: Delegation rules retrieved successfully.
+ *         description: Delegation rules retrieved successfully (`data`, `pagination` = { page, limit, total }).
+ *       '400':
+ *         description: Invalid delegatorRoleId or targetRoleId.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN.
  *       '500':
  *         description: Internal server error.
  */
 export const GET = async (request: NextRequest) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.delegations.read");
         if ("response" in auth) return auth.response;
         const { page, limit, offset } = pagination(request);
         const conditions: string[] = [];
         const values: unknown[] = [];
-        if (isAdmin(auth.actor)) {
-            values.push(auth.actor.organization_id);
-            conditions.push(`d.organization_id=$${values.length}`);
-        } else if (request.nextUrl.searchParams.get("organizationId")) {
-            const id = request.nextUrl.searchParams.get("organizationId")!;
-            if (!isUuid(id)) return badRequest("Invalid organizationId");
-            values.push(id);
-            conditions.push(`d.organization_id=$${values.length}`);
-        }
         for (const [param, column] of [
             ["delegatorRoleId", "delegator_role_id"],
             ["targetRoleId", "target_role_id"],
@@ -54,7 +69,13 @@ export const GET = async (request: NextRequest) => {
         values.push(limit, offset);
         const [rows, count] = await Promise.all([
             pool.query(
-                `SELECT d.*,dr.name delegator_role_name,tr.name target_role_name FROM rbac.role_delegations d JOIN rbac.roles dr ON dr.id=d.delegator_role_id JOIN rbac.roles tr ON tr.id=d.target_role_id ${where} ORDER BY d.created_at DESC LIMIT $${values.length - 1} OFFSET $${values.length}`,
+                `SELECT ${delegationColumns("d")}, dr.name delegator_role_name, tr.name target_role_name
+                   FROM rbac.role_delegations d
+                   JOIN rbac.roles dr ON dr.id = d.delegator_role_id
+                   JOIN rbac.roles tr ON tr.id = d.target_role_id
+                   ${where}
+                  ORDER BY d.created_at DESC
+                  LIMIT $${values.length - 1} OFFSET $${values.length}`,
                 values,
             ),
             pool.query(`SELECT COUNT(*)::int AS count FROM rbac.role_delegations d ${where}`, values.slice(0, -2)),
@@ -84,6 +105,9 @@ export const GET = async (request: NextRequest) => {
  *   post:
  *     tags: [RBAC]
  *     summary: Create a delegation rule
+ *     description: >
+ *       One rule per (delegatorRoleId, targetRoleId) pair. Both roles must exist and be active. ADMIN cannot
+ *       create rules that involve a system role (ARCHITECTURE.md §9).
  *     operationId: createRbacDelegation
  *     security:
  *       - CookieAuth: []
@@ -93,62 +117,66 @@ export const GET = async (request: NextRequest) => {
  *         application/json:
  *           schema:
  *             type: object
- *             additionalProperties: true
+ *             required: [delegatorRoleId, targetRoleId]
+ *             properties:
+ *               delegatorRoleId: { type: string, format: uuid }
+ *               targetRoleId: { type: string, format: uuid, description: Must differ from delegatorRoleId. }
+ *               canCreateUsers: { type: boolean, default: false }
+ *               canAssignRole: { type: boolean, default: false }
+ *               canManageUsers: { type: boolean, default: false }
+ *               isActive: { type: boolean, default: true }
  *     responses:
  *       '201':
  *         description: Delegation rule created successfully.
  *       '400':
- *         description: Invalid delegation rule.
+ *         description: Invalid JSON, invalid or identical role IDs, or a role that is missing or inactive.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN, or ADMIN with a system role.
+ *       '409':
+ *         description: A rule for this delegator/target pair already exists.
  *       '500':
  *         description: Internal server error.
  */
 export const POST = async (request: NextRequest) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.delegations.create");
         if ("response" in auth) return auth.response;
         const body = await readJson(request);
         if (!body) return badRequest("Invalid JSON request body");
-        let organizationId: string | null;
-        if (isAdmin(auth.actor)) {
-            organizationId = auth.actor.organization_id;
-            if (!organizationId)
-                return jsonResponse({ status: false, message: "Organization context is missing" }, 403);
-        } else {
-            organizationId = typeof body.organizationId === "string" ? body.organizationId : null;
-            if (!organizationId || !isUuid(organizationId)) return badRequest("Invalid organizationId");
-        }
-        const delegatorRoleId = body.delegatorRoleId,
-            targetRoleId = body.targetRoleId;
+        const delegatorRoleId = body.delegatorRoleId;
+        const targetRoleId = body.targetRoleId;
         if (!isUuid(delegatorRoleId) || !isUuid(targetRoleId) || delegatorRoleId === targetRoleId)
             return badRequest("Invalid delegation role IDs");
-        const roles = await pool.query(
-            "SELECT id,organization_id,is_active,is_system FROM rbac.roles WHERE id=ANY($1::uuid[])",
-            [[delegatorRoleId, targetRoleId]],
-        );
-        const roleMap = new Map(roles.rows.map((r) => [r.id, r]));
-        if (roleMap.size !== 2 || roles.rows.some((r) => r.organization_id !== organizationId || !r.is_active))
-            return badRequest("Delegation roles must be active and belong to the organization");
-        if (isAdmin(auth.actor) && roles.rows.some((r) => r.is_system))
+        const roles = await pool.query("SELECT id,is_active,is_system FROM rbac.roles WHERE id=ANY($1::uuid[])", [
+            [delegatorRoleId, targetRoleId],
+        ]);
+        if (roles.rows.length !== 2 || roles.rows.some((r) => !r.is_active))
+            return badRequest("Delegation roles must exist and be active");
+        if (!isSuperAdmin(auth.user) && roles.rows.some((r) => r.is_system))
             return jsonResponse({ status: false, message: "ADMIN cannot create system role delegations" }, 403);
         const client = await pool.connect();
         try {
             await client.query("BEGIN");
             const result = await client.query(
-                `INSERT INTO rbac.role_delegations(organization_id,delegator_role_id,target_role_id,can_create_users,can_assign_role,can_manage_users,is_active,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+                `INSERT INTO rbac.role_delegations
+                    (delegator_role_id,target_role_id,can_create_users,can_assign_role,can_manage_users,is_active,created_by)
+                 VALUES($1,$2,$3,$4,$5,$6,$7)
+                 RETURNING ${delegationColumns()}`,
                 [
-                    organizationId,
                     delegatorRoleId,
                     targetRoleId,
                     body.canCreateUsers === true,
                     body.canAssignRole === true,
                     body.canManageUsers === true,
                     body.isActive !== false,
-                    auth.actor.id,
+                    auth.user.id,
                 ],
             );
             await client.query("COMMIT");
             await audit(
-                auth.actor,
+                auth.user,
                 "DELEGATION_CREATED",
                 "rbac.role_delegations",
                 result.rows[0].id,
@@ -162,6 +190,7 @@ export const POST = async (request: NextRequest) => {
         } catch (error) {
             await client.query("ROLLBACK");
             const e = error as { code?: string };
+            // uq_role_delegations_single_org (delegator_role_id, target_role_id), migration 0003.
             if (e.code === "23505")
                 return jsonResponse({ status: false, message: "Delegation rule already exists" }, 409);
             throw error;

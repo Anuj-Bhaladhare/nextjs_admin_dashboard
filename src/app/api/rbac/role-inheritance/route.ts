@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isAdmin, isUuid, pool, readJson, requireActor } from "../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson } from "../_lib";
 
 // List inheritance relationships
 /**
@@ -9,18 +10,32 @@ import { audit, badRequest, isAdmin, isUuid, pool, readJson, requireActor } from
  *   get:
  *     tags: [RBAC]
  *     summary: List role inheritance relationships
+ *     description: Every inheritance link (the child role gets the parent role's permissions); SUPER_ADMIN and ADMIN see all.
  *     operationId: listRbacRoleInheritance
  *     security:
  *       - CookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: parentRoleId
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: childRoleId
+ *         schema: { type: string, format: uuid }
  *     responses:
  *       '200':
- *         description: Role inheritance relationships retrieved successfully.
+ *         description: Inheritance relationships retrieved successfully.
+ *       '400':
+ *         description: Invalid parentRoleId or childRoleId.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN.
  *       '500':
  *         description: Internal server error.
  */
 export const GET = async (request: NextRequest) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.role_inheritance.read");
         if ("response" in auth) return auth.response;
         const values: unknown[] = [];
         const conditions: string[] = [];
@@ -34,11 +49,6 @@ export const GET = async (request: NextRequest) => {
                 values.push(id);
                 conditions.push(`i.${column}=$${values.length}`);
             }
-        }
-        if (isAdmin(auth.actor)) {
-            values.push(auth.actor.organization_id);
-            conditions.push(`pr.organization_id=$${values.length}`);
-            conditions.push(`cr.organization_id=$${values.length}`);
         }
         const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
         const result = await pool.query(
@@ -69,6 +79,9 @@ export const GET = async (request: NextRequest) => {
  *   post:
  *     tags: [RBAC]
  *     summary: Create a role inheritance relationship
+ *     description: >
+ *       The child role inherits the parent role's permissions. Both roles must exist and be active; cycles are
+ *       refused. ADMIN cannot link a system role (ARCHITECTURE.md §9).
  *     operationId: createRbacRoleInheritance
  *     security:
  *       - CookieAuth: []
@@ -78,18 +91,27 @@ export const GET = async (request: NextRequest) => {
  *         application/json:
  *           schema:
  *             type: object
- *             additionalProperties: true
+ *             required: [parentRoleId, childRoleId]
+ *             properties:
+ *               parentRoleId: { type: string, format: uuid }
+ *               childRoleId: { type: string, format: uuid, description: Must differ from parentRoleId. }
  *     responses:
  *       '201':
- *         description: Role inheritance relationship created successfully.
+ *         description: Inheritance relationship created successfully.
  *       '400':
- *         description: Invalid inheritance relationship.
+ *         description: Invalid JSON or IDs, self inheritance, or a role that is missing or inactive.
+ *       '409':
+ *         description: The relationship already exists, or it would create a cycle.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN, or ADMIN with a system role.
  *       '500':
  *         description: Internal server error.
  */
 export const POST = async (request: NextRequest) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.role_inheritance.create");
         if ("response" in auth) return auth.response;
         const body = await readJson(request);
         if (!body) return badRequest("Invalid JSON request body");
@@ -97,24 +119,27 @@ export const POST = async (request: NextRequest) => {
             childRoleId = body.childRoleId;
         if (!isUuid(parentRoleId) || !isUuid(childRoleId) || parentRoleId === childRoleId)
             return badRequest("Invalid or self inheritance relationship");
-        const roles = await pool.query(
-            "SELECT id,organization_id,is_active,is_system FROM rbac.roles WHERE id=ANY($1::uuid[])",
-            [[parentRoleId, childRoleId]],
-        );
+        const roles = await pool.query("SELECT id,is_active,is_system FROM rbac.roles WHERE id=ANY($1::uuid[])", [
+            [parentRoleId, childRoleId],
+        ]);
         const parent = roles.rows.find((r) => r.id === parentRoleId),
             child = roles.rows.find((r) => r.id === childRoleId);
         if (!parent || !child || !parent.is_active || !child.is_active)
             return badRequest("Parent and child roles must exist and be active");
-        if (parent.organization_id !== child.organization_id)
-            return badRequest("Cross-organization inheritance is not allowed");
-        if (
-            isAdmin(auth.actor) &&
-            (parent.organization_id !== auth.actor.organization_id || parent.is_system || child.is_system)
-        )
-            return jsonResponse({ status: false, message: "Forbidden inheritance scope or system role" }, 403);
+        if (!isSuperAdmin(auth.user) && (parent.is_system || child.is_system))
+            return jsonResponse({ status: false, message: "ADMIN cannot create inheritance with a system role" }, 403);
         const cycle = await pool.query(
-            `WITH RECURSIVE path AS (SELECT $1::uuid AS role_id UNION ALL SELECT i.parent_role_id FROM rbac.role_inheritance i JOIN path p ON i.child_role_id=p.role_id WHERE p.role_id<>$1) SELECT 1 FROM path WHERE role_id=$2 LIMIT 1`,
-            [childRoleId, parentRoleId],
+            // A new link (parent P, child C) is a cycle when C is already an ancestor of P: walk up from P.
+            // UNION (not UNION ALL) ends the walk even if the table already holds a cycle.
+            `WITH RECURSIVE ancestors AS (
+                 SELECT $1::uuid AS role_id
+                 UNION
+                 SELECT i.parent_role_id
+                   FROM rbac.role_inheritance i
+                   JOIN ancestors a ON i.child_role_id = a.role_id
+             )
+             SELECT 1 FROM ancestors WHERE role_id = $2 LIMIT 1`,
+            [parentRoleId, childRoleId],
         );
         if (cycle.rows[0]) return jsonResponse({ status: false, message: "Inheritance cycle detected" }, 409);
         const client = await pool.connect();
@@ -126,7 +151,7 @@ export const POST = async (request: NextRequest) => {
             );
             await client.query("COMMIT");
             await audit(
-                auth.actor,
+                auth.user,
                 "ROLE_INHERITANCE_CREATED",
                 "rbac.role_inheritance",
                 result.rows[0].id,

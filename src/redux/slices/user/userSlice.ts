@@ -10,7 +10,7 @@ const initialState: CurrentUser = {
     first_name: "",
     last_name: "",
     role: "",
-    organization_id: "",
+    role_name: "",
     session_id: "",
     role_id: "",
     status: "",

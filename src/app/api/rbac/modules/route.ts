@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isSuperAdmin, pagination, pool, readJson, requireActor } from "../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, isSuperAdmin, pagination, pool, readJson } from "../_lib";
 
 // List all modules
 /**
@@ -20,7 +21,7 @@ import { audit, badRequest, isSuperAdmin, pagination, pool, readJson, requireAct
  */
 export const GET = async (request: NextRequest): Promise<NextResponse> => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.modules.read");
         if ("response" in auth) return auth.response;
         const { page, limit, offset } = pagination(request);
         const search = request.nextUrl.searchParams.get("search")?.trim();
@@ -95,9 +96,9 @@ export const GET = async (request: NextRequest): Promise<NextResponse> => {
  */
 export const POST = async (request: NextRequest): Promise<NextResponse> => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.modules.create");
         if ("response" in auth) return auth.response;
-        if (!isSuperAdmin(auth.actor))
+        if (!isSuperAdmin(auth.user))
             return jsonResponse({ status: false, message: "Only SUPER_ADMIN can create modules" }, 403);
         const body = await readJson(request);
         if (!body) return badRequest("Invalid JSON request body");
@@ -124,7 +125,7 @@ export const POST = async (request: NextRequest): Promise<NextResponse> => {
                 Number.isInteger(body.sortOrder) ? body.sortOrder : 0,
             ],
         );
-        await audit(auth.actor, "MODULE_CREATED", "rbac.modules", result.rows[0].id, null, result.rows[0]);
+        await audit(auth.user, "MODULE_CREATED", "rbac.modules", result.rows[0].id, null, result.rows[0]);
         return jsonResponse({ status: true, message: "Module created successfully", data: result.rows[0] }, 201);
     } catch (error) {
         console.error("Internal Server Error", error);

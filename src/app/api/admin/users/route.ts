@@ -87,7 +87,7 @@ export const GET = async (
         }
 
         // 2. Authorization check
-        if (!["ADMIN", "SUPER ADMIN"].includes(user.role)) {
+        if (!["ADMIN", "SUPER_ADMIN"].includes(user.role)) {
             return jsonResponse(
                 {
                     status: false,
@@ -202,7 +202,7 @@ export const POST = async(
         }
 
         // 2. Authorization check
-        if (!["ADMIN", "SUPER ADMIN"].includes(user.role)) {
+        if (!["ADMIN", "SUPER_ADMIN"].includes(user.role)) {
             return jsonResponse(
                 {
                     status: false,

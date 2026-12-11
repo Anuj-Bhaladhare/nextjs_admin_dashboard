@@ -18,8 +18,9 @@ Track progress in `docs/TASKS.md`.
 2. Company identity (name, logo, address, timezone…) lives in the single-row table `core.company_profile`; app configuration in `core.app_settings`. Read them; never "select an organization".
 3. Grouping *inside* the company (buildings, gates, departments) is real business structure — keep it. Restrict a user to parts of the company with `rbac.user_data_scopes` (scope_type + scope_id), not with organizations.
 4. Roles are global. Role `code` is unique across the table. Authorization checks use **role code / permission code**, never role `name` (names are display text; today code mixes `"SUPER_ADMIN"` and `"SUPER ADMIN"`).
-5. Two administrative roles remain: `SUPER_ADMIN` (system owner) and `ADMIN` (day-to-day manager, limited by `rbac.role_permission_grants` / `rbac.role_delegations`). Operational roles (GUARD, SUPERVISOR, …) are data, not code. *(Assumption — confirm in TASKS P0-07.)*
-6. While the migration is in progress, follow **expand → switch code → contract**: never drop a column/table until no code reads it (see `docs/DATABASE.md`).
+5. Two administrative roles remain: `SUPER_ADMIN` (system owner) and `ADMIN` (day-to-day manager, limited by `rbac.role_permission_grants` / `rbac.role_delegations`). Operational roles (GUARD, SUPERVISOR, …) are data, not code. *(Decision D3, accepted.)*
+6. A user has **at most one active role** (D10). Never write code that picks "the first" of several active roles or unions permissions across user roles.
+7. While the migration is in progress, follow **expand → switch code → contract**: never drop a column/table until no code reads it (see `docs/DATABASE.md`).
 
 ## 3. Tech stack (existing — do not swap)
 
@@ -78,13 +79,13 @@ Route groups like `(admin)` do **not** appear in URLs: `/gate-control`, not `/op
 
 ## 8. Security requirements
 
-- Secrets only in `.env.local` (never committed). `src/lib/mqtt/password.txt` contains credentials and must be removed/rotated (P0-02). Keep `.env.example` up to date when adding `process.env.*`.
+- Secrets only in `.env.local` (never committed). `src/lib/mqtt/password.txt` was deleted in P0-02, but old credentials remain in git history — never restore it. Do not put passwords in `.vscode/` or any tracked file. Keep `.env.example` up to date when adding `process.env.*`.
 - Cookies: httpOnly, `secure` in production, `sameSite=lax`.
 - Never log tokens, password hashes, or full request bodies of auth routes.
 
 ## 9. Testing
 
-No test infrastructure exists yet. See `docs/TESTING.md`. Minimum for any PR that touches auth/RBAC/DB: `npx tsc --noEmit`, `npm run lint`, the API smoke script, and the manual checklist items for the affected area.
+Unit tests: `npm test` (Vitest, `tests/unit/**`). API smoke: `npm run smoke -- --only S` against a dev server on the test DB (`docs/TESTING.md` §1.1–1.2). Minimum for any PR that touches auth/RBAC/DB: `npx tsc --noEmit`, `npm run lint`, `npm test`, the smoke cases for the area, and the manual checklist items for the affected area.
 
 ## 10. Do not change without a task
 

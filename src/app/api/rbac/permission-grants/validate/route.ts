@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { badRequest, isAdmin, isUuid, pool, readJson, requireActor } from "../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { badRequest, isSuperAdmin, isUuid, pool, readJson } from "../../_lib";
 
 // Validate permission grant proposal
 /**
@@ -9,6 +10,9 @@ import { badRequest, isAdmin, isUuid, pool, readJson, requireActor } from "../..
  *   post:
  *     tags: [RBAC]
  *     summary: Validate a permission grant proposal
+ *     description: >
+ *       Dry run of POST /api/rbac/permission-grants for several permissions; never writes. Always 200 with
+ *       `data.valid`; `reason` is INVALID_INPUT or GRANT_POLICY_VIOLATION when invalid.
  *     operationId: validateRbacPermissionGrant
  *     security:
  *       - CookieAuth: []
@@ -18,18 +22,31 @@ import { badRequest, isAdmin, isUuid, pool, readJson, requireActor } from "../..
  *         application/json:
  *           schema:
  *             type: object
- *             additionalProperties: true
+ *             required: [delegatorRoleId, targetRoleId, permissionIds]
+ *             properties:
+ *               delegatorRoleId: { type: string, format: uuid }
+ *               targetRoleId: { type: string, format: uuid }
+ *               permissionIds:
+ *                 type: array
+ *                 maxItems: 500
+ *                 items: { type: string, format: uuid }
  *     responses:
  *       '200':
- *         description: Permission grant proposal validation completed.
+ *         description: >
+ *           Validation result: { valid, invalidPermissions, inactivePermissions, unauthorizedPermissions, reason }.
+ *           ADMIN gets every permission back as unauthorized when a role is a system role.
  *       '400':
- *         description: Permission grant proposal is invalid.
+ *         description: Invalid JSON request body.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN.
  *       '500':
  *         description: Internal server error.
  */
 export const POST = async (request: NextRequest) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.permission_grants.create");
         if ("response" in auth) return auth.response;
         const body = await readJson(request);
         if (!body) return badRequest("Invalid JSON request body");
@@ -53,7 +70,7 @@ export const POST = async (request: NextRequest) => {
                 200,
             );
         const [roles, perms] = await Promise.all([
-            pool.query("SELECT id,organization_id,is_active,is_system FROM rbac.roles WHERE id=ANY($1::uuid[])", [
+            pool.query("SELECT id,is_active,is_system FROM rbac.roles WHERE id=ANY($1::uuid[])", [
                 [delegatorRoleId, targetRoleId],
             ]),
             pool.query("SELECT id,is_active FROM rbac.permissions WHERE id=ANY($1::uuid[])", [permissionIds]),
@@ -62,18 +79,11 @@ export const POST = async (request: NextRequest) => {
         const inactive = perms.rows.filter((p) => !p.is_active).map((p) => p.id);
         const dr = roles.rows.find((r) => r.id === delegatorRoleId),
             tr = roles.rows.find((r) => r.id === targetRoleId);
-        let unauthorized = false;
-        if (isAdmin(auth.actor))
-            unauthorized =
-                dr?.organization_id !== auth.actor.organization_id ||
-                tr?.organization_id !== auth.actor.organization_id ||
-                dr?.is_system ||
-                tr?.is_system ||
-                false;
+        // ADMIN cannot grant authority that involves a system role (same rule as POST /api/rbac/permission-grants).
+        const unauthorized = !isSuperAdmin(auth.user) && (dr?.is_system === true || tr?.is_system === true);
         const valid =
             roles.rows.length === 2 &&
             !roles.rows.some((r) => !r.is_active) &&
-            dr?.organization_id === tr?.organization_id &&
             !invalid.length &&
             !inactive.length &&
             !unauthorized;

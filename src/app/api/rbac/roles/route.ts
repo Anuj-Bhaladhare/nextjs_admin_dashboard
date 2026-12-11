@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isAdmin, isSuperAdmin, isUuid, pagination, pool, readJson, requireActor } from "../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, pagination, pool, readJson, ROLE_COLUMNS } from "../_lib";
 
 // List roles
 /**
@@ -9,61 +10,73 @@ import { audit, badRequest, isAdmin, isSuperAdmin, isUuid, pagination, pool, rea
  *   get:
  *     tags: [RBAC]
  *     summary: List roles
+ *     description: >
+ *       Every role of the company. SUPER_ADMIN and ADMIN both see all roles, system roles included
+ *       (ARCHITECTURE.md §9); ADMIN can change only non-system roles.
  *     operationId: listRbacRoles
  *     security:
  *       - CookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, minimum: 1, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+ *       - in: query
+ *         name: search
+ *         description: Case-insensitive match on role name or code.
+ *         schema: { type: string }
+ *       - in: query
+ *         name: roleType
+ *         schema: { type: string, enum: [SYSTEM, CUSTOM] }
+ *       - in: query
+ *         name: isActive
+ *         schema: { type: string, enum: ["true", "false"] }
  *     responses:
  *       '200':
- *         description: Roles retrieved successfully.
+ *         description: Roles retrieved successfully (`data` = roles, `pagination` = { page, limit, total }).
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN.
  *       '500':
  *         description: Internal server error.
  */
 export const GET = async (request: NextRequest): Promise<NextResponse> => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.roles.read");
         if ("response" in auth) return auth.response;
         const { page, limit, offset } = pagination(request);
         const search = request.nextUrl.searchParams.get("search")?.trim();
-        const organizationId = request.nextUrl.searchParams.get("organizationId");
-        const scope = request.nextUrl.searchParams.get("scope");
         const roleType = request.nextUrl.searchParams.get("roleType");
         const active = request.nextUrl.searchParams.get("isActive");
         const conditions: string[] = [];
         const values: unknown[] = [];
-        if (isAdmin(auth.actor)) {
-            if (!auth.actor.organization_id)
-                return jsonResponse({ status: false, message: "Organization context is missing" }, 403);
-            values.push(auth.actor.organization_id);
-            conditions.push(`r.organization_id=$${values.length}`);
-        } else if (organizationId) {
-            if (!isUuid(organizationId)) return badRequest("Invalid organizationId");
-            values.push(organizationId);
-            conditions.push(`r.organization_id=$${values.length}`);
-        } else if (scope === "GLOBAL") {
-            conditions.push("r.organization_id IS NULL");
-        } else if (scope === "ORGANIZATION") {
-            conditions.push("r.organization_id IS NOT NULL");
-        }
         if (search) {
             values.push(`%${search}%`);
-            conditions.push(`(r.name ILIKE $${values.length} OR r.code ILIKE $${values.length})`);
+            conditions.push(`(name ILIKE $${values.length} OR code ILIKE $${values.length})`);
         }
         if (roleType === "SYSTEM" || roleType === "CUSTOM") {
             values.push(roleType);
-            conditions.push(`r.role_type=$${values.length}`);
+            conditions.push(`role_type=$${values.length}`);
         }
         if (active === "true" || active === "false") {
             values.push(active === "true");
-            conditions.push(`r.is_active=$${values.length}`);
+            conditions.push(`is_active=$${values.length}`);
         }
         const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
         values.push(limit, offset);
         const [rows, count] = await Promise.all([
             pool.query(
-                `SELECT r.*, o.name AS organization_name FROM rbac.roles r LEFT JOIN core.organizations o ON o.id=r.organization_id ${where} ORDER BY r.name ASC LIMIT $${values.length - 1} OFFSET $${values.length}`,
+                `SELECT ${ROLE_COLUMNS}
+                   FROM rbac.roles
+                   ${where}
+                  ORDER BY name ASC
+                  LIMIT $${values.length - 1} OFFSET $${values.length}`,
                 values,
             ),
-            pool.query(`SELECT COUNT(*)::int AS count FROM rbac.roles r ${where}`, values.slice(0, -2)),
+            pool.query(`SELECT COUNT(*)::int AS count FROM rbac.roles ${where}`, values.slice(0, -2)),
         ]);
         return jsonResponse({
             status: true,
@@ -89,7 +102,10 @@ export const GET = async (request: NextRequest): Promise<NextResponse> => {
  * /api/rbac/roles:
  *   post:
  *     tags: [RBAC]
- *     summary: Create a role
+ *     summary: Create a custom role
+ *     description: >
+ *       Creates a CUSTOM (non-system) role. SUPER_ADMIN and ADMIN may both create custom roles; the codes
+ *       SUPER_ADMIN and ADMIN are reserved. Role codes are unique across the company.
  *     operationId: createRbacRole
  *     security:
  *       - CookieAuth: []
@@ -99,34 +115,36 @@ export const GET = async (request: NextRequest): Promise<NextResponse> => {
  *         application/json:
  *           schema:
  *             type: object
- *             additionalProperties: true
+ *             required: [name]
+ *             properties:
+ *               name: { type: string, maxLength: 150 }
+ *               code:
+ *                 type: string
+ *                 maxLength: 100
+ *                 description: Normalised to UPPER_SNAKE_CASE; derived from the name when omitted.
+ *               description: { type: string }
+ *               isActive: { type: boolean, default: true }
  *     responses:
  *       '201':
  *         description: Role created successfully.
  *       '400':
  *         description: Invalid role data.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN, or a reserved system role code.
+ *       '409':
+ *         description: A role with this code already exists.
  *       '500':
  *         description: Internal server error.
  */
 export const POST = async (request: NextRequest): Promise<NextResponse> => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.roles.create");
         if ("response" in auth) return auth.response;
         const body = await readJson(request);
         if (!body) return badRequest("Invalid JSON request body");
         const name = typeof body.name === "string" ? body.name.trim() : "";
-        let organizationId: string | null;
-        if (isAdmin(auth.actor)) {
-            organizationId = auth.actor.organization_id;
-            if (!organizationId)
-                return jsonResponse({ status: false, message: "Organization context is missing" }, 403);
-        } else {
-            organizationId =
-                body.organizationId === null || body.organizationId === undefined
-                    ? null
-                    : (body.organizationId as string);
-            if (organizationId !== null && !isUuid(organizationId)) return badRequest("Invalid organizationId");
-        }
         if (!name || name.length > 150) return badRequest("Role name is required");
         const code =
             typeof body.code === "string"
@@ -141,40 +159,31 @@ export const POST = async (request: NextRequest): Promise<NextResponse> => {
                       .replace(/[^A-Z0-9]+/g, "_")
                       .replace(/^_+|_+$/g, "");
         if (!code || code.length > 100) return badRequest("Invalid role code");
-        if (organizationId === null && isAdmin(auth.actor)) return forbidden();
         if (["SUPER_ADMIN", "ADMIN"].includes(code))
             return jsonResponse({ status: false, message: "Protected system role codes cannot be created" }, 403);
-        if (organizationId) {
-            const org = await pool.query("SELECT id,status FROM core.organizations WHERE id=$1", [organizationId]);
-            if (!org.rows[0] || org.rows[0].status !== "ACTIVE")
-                return badRequest("Organization not found or inactive");
-        }
         const client = await pool.connect();
         try {
             await client.query("BEGIN");
             const result = await client.query(
-                `INSERT INTO rbac.roles(organization_id,name,code,description,role_type,is_system,is_active,created_by,updated_by)
-                 VALUES($1,$2,$3,$4,'CUSTOM',FALSE,$5,$6,$6) RETURNING *`,
+                `INSERT INTO rbac.roles(name,code,description,role_type,is_system,is_active,created_by,updated_by)
+                 VALUES($1,$2,$3,'CUSTOM',FALSE,$4,$5,$5)
+                 RETURNING ${ROLE_COLUMNS}`,
                 [
-                    organizationId,
                     name,
                     code,
                     typeof body.description === "string" ? body.description.trim() : null,
                     typeof body.isActive === "boolean" ? body.isActive : true,
-                    auth.actor.id,
+                    auth.user.id,
                 ],
             );
             await client.query("COMMIT");
-            await audit(auth.actor, "ROLE_CREATED", "rbac.roles", result.rows[0].id, null, result.rows[0]);
+            await audit(auth.user, "ROLE_CREATED", "rbac.roles", result.rows[0].id, null, result.rows[0]);
             return jsonResponse({ status: true, message: "Role created successfully", data: result.rows[0] }, 201);
         } catch (error) {
             await client.query("ROLLBACK");
             const dbError = error as { code?: string };
             if (dbError.code === "23505")
-                return jsonResponse(
-                    { status: false, message: "A role with this code already exists in the scope" },
-                    409,
-                );
+                return jsonResponse({ status: false, message: "A role with this code already exists" }, 409);
             throw error;
         } finally {
             client.release();

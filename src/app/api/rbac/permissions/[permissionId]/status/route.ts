@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, requireActor } from "../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson } from "../../../_lib";
 
 // Activate/deactivate permission
 /**
@@ -37,9 +38,9 @@ import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, requireActor }
  */
 export const PATCH = async (request: NextRequest, { params }: { params: Promise<{ permissionId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.permissions.update");
         if ("response" in auth) return auth.response;
-        if (!isSuperAdmin(auth.actor)) return jsonResponse({ status: false, message: "Forbidden" }, 403);
+        if (!isSuperAdmin(auth.user)) return jsonResponse({ status: false, message: "Forbidden" }, 403);
         const { permissionId } = await params;
         if (!isUuid(permissionId)) return badRequest("Invalid permission ID");
         const body = await readJson(request);
@@ -51,7 +52,7 @@ export const PATCH = async (request: NextRequest, { params }: { params: Promise<
             [body.isActive, permissionId],
         );
         await audit(
-            auth.actor,
+            auth.user,
             "PERMISSION_STATUS_UPDATED",
             "rbac.permissions",
             permissionId,

@@ -1,14 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import {
-    badRequest,
-    pool,
-    readJson,
-    requireActor,
-    roleVisibleTo,
-    validatePermissionAssignment,
-    isUuid,
-} from "../../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { badRequest, isUuid, readJson, roleVisibleTo, validatePermissionAssignment } from "../../../../_lib";
 
 // Validate proposed permissions before saving
 /**
@@ -39,7 +32,7 @@ import {
  */
 export const POST = async (request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.role_permissions.update");
         if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
@@ -48,9 +41,9 @@ export const POST = async (request: NextRequest, { params }: { params: Promise<{
             return badRequest("permissionIds must be an array of at most 500 IDs");
         const ids = body.permissionIds as unknown[];
         if (!ids.every((id) => typeof id === "string")) return badRequest("Invalid permissionIds");
-        const role = await roleVisibleTo(auth.actor, roleId);
+        const role = await roleVisibleTo(auth.user, roleId);
         if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
-        const validation = await validatePermissionAssignment(auth.actor, roleId, ids as string[]);
+        const validation = await validatePermissionAssignment(auth.user, roleId, ids as string[]);
         return jsonResponse(
             {
                 status: true,

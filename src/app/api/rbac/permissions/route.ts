@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isSuperAdmin, isUuid, pagination, pool, readJson, requireActor } from "../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, isSuperAdmin, isUuid, pagination, pool, readJson } from "../_lib";
 
 // List permissions
 /**
@@ -20,7 +21,7 @@ import { audit, badRequest, isSuperAdmin, isUuid, pagination, pool, readJson, re
  */
 export const GET = async (request: NextRequest): Promise<NextResponse> => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.permissions.read");
         if ("response" in auth) return auth.response;
         const { page, limit, offset } = pagination(request);
         const moduleId = request.nextUrl.searchParams.get("moduleId");
@@ -95,9 +96,9 @@ export const GET = async (request: NextRequest): Promise<NextResponse> => {
  */
 export const POST = async (request: NextRequest): Promise<NextResponse> => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.permissions.create");
         if ("response" in auth) return auth.response;
-        if (!isSuperAdmin(auth.actor))
+        if (!isSuperAdmin(auth.user))
             return jsonResponse({ status: false, message: "Only SUPER_ADMIN can create permissions" }, 403);
         const body = await readJson(request);
         if (!body) return badRequest("Invalid JSON request body");
@@ -115,7 +116,7 @@ export const POST = async (request: NextRequest): Promise<NextResponse> => {
             `INSERT INTO rbac.permissions(module_id,name,code,description) VALUES($1,$2,$3,$4) RETURNING *`,
             [moduleId, name, code, typeof body.description === "string" ? body.description : null],
         );
-        await audit(auth.actor, "PERMISSION_CREATED", "rbac.permissions", result.rows[0].id, null, result.rows[0]);
+        await audit(auth.user, "PERMISSION_CREATED", "rbac.permissions", result.rows[0].id, null, result.rows[0]);
         return jsonResponse({ status: true, message: "Permission created successfully", data: result.rows[0] }, 201);
     } catch (error) {
         console.error("Internal Server Error", error);

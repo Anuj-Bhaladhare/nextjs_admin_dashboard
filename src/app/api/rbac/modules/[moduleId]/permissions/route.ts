@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { badRequest, isUuid, pagination, pool, requireActor } from "../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { badRequest, isUuid, pagination, pool } from "../../../_lib";
 
 // List permissions belonging to a module
 /**
@@ -28,7 +29,7 @@ import { badRequest, isUuid, pagination, pool, requireActor } from "../../../_li
  */
 export const GET = async (request: NextRequest, { params }: { params: Promise<{ moduleId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission(["rbac.modules.read", "rbac.permissions.read"], { all: true });
         if ("response" in auth) return auth.response;
         const { moduleId } = await params;
         if (!isUuid(moduleId)) return badRequest("Invalid module ID");

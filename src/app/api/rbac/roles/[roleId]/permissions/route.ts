@@ -1,15 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import {
-    audit,
-    badRequest,
-    isUuid,
-    pool,
-    readJson,
-    requireActor,
-    roleVisibleTo,
-    validatePermissionAssignment,
-} from "../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, isUuid, pool, readJson, roleVisibleTo, validatePermissionAssignment } from "../../../_lib";
 
 // List assigned permissions
 /**
@@ -38,11 +30,11 @@ import {
  */
 export const GET = async (_request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.roles.read");
         if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-        const role = await roleVisibleTo(auth.actor, roleId);
+        const role = await roleVisibleTo(auth.user, roleId);
         if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
         const result = await pool.query(
             `SELECT p.*,rp.created_at,rp.granted_by FROM rbac.role_permissions rp JOIN rbac.permissions p ON p.id=rp.permission_id WHERE rp.role_id=$1 ORDER BY p.name`,
@@ -96,7 +88,7 @@ export const GET = async (_request: NextRequest, { params }: { params: Promise<{
  */
 export const PUT = async (request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.role_permissions.update");
         if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
@@ -105,7 +97,7 @@ export const PUT = async (request: NextRequest, { params }: { params: Promise<{ 
             return badRequest("permissionIds must be an array of at most 500 IDs");
         const ids = body.permissionIds as unknown[];
         if (!ids.every((id) => typeof id === "string")) return badRequest("Invalid permissionIds");
-        const validation = await validatePermissionAssignment(auth.actor, roleId, ids as string[]);
+        const validation = await validatePermissionAssignment(auth.user, roleId, ids as string[]);
         if (!validation.valid)
             return jsonResponse(
                 { status: false, message: "Permission assignment validation failed", data: validation },
@@ -124,10 +116,10 @@ export const PUT = async (request: NextRequest, { params }: { params: Promise<{ 
             for (const id of ids as string[])
                 await client.query(
                     "INSERT INTO rbac.role_permissions(role_id,permission_id,granted_by) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-                    [roleId, id, auth.actor.id],
+                    [roleId, id, auth.user.id],
                 );
             await client.query("COMMIT");
-            await audit(auth.actor, "ROLE_PERMISSIONS_REPLACED", "rbac.roles", roleId, before.rows, ids);
+            await audit(auth.user, "ROLE_PERMISSIONS_REPLACED", "rbac.roles", roleId, before.rows, ids);
             return jsonResponse(
                 {
                     status: true,
@@ -189,7 +181,7 @@ export const PUT = async (request: NextRequest, { params }: { params: Promise<{ 
  */
 export const POST = async (request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.role_permissions.update");
         if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
@@ -198,7 +190,7 @@ export const POST = async (request: NextRequest, { params }: { params: Promise<{
             return badRequest("permissionIds must be an array of at most 500 IDs");
         const ids = body.permissionIds as unknown[];
         if (!ids.every((id) => typeof id === "string")) return badRequest("Invalid permissionIds");
-        const validation = await validatePermissionAssignment(auth.actor, roleId, ids as string[]);
+        const validation = await validatePermissionAssignment(auth.user, roleId, ids as string[]);
         if (!validation.valid)
             return jsonResponse(
                 { status: false, message: "Permission assignment validation failed", data: validation },
@@ -210,10 +202,10 @@ export const POST = async (request: NextRequest, { params }: { params: Promise<{
             for (const id of ids as string[])
                 await client.query(
                     "INSERT INTO rbac.role_permissions(role_id,permission_id,granted_by) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-                    [roleId, id, auth.actor.id],
+                    [roleId, id, auth.user.id],
                 );
             await client.query("COMMIT");
-            await audit(auth.actor, "ROLE_PERMISSIONS_ADDED", "rbac.roles", roleId, null, ids);
+            await audit(auth.user, "ROLE_PERMISSIONS_ADDED", "rbac.roles", roleId, null, ids);
             return jsonResponse(
                 {
                     status: true,

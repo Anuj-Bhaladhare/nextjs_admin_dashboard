@@ -21,12 +21,11 @@ if (!secret) {
 const secretKey = new TextEncoder().encode(secret);
 
 // Define the structure of the access token payload.
-// userId identifies the authenticated user.
-// role defines the user's authorization role.
+// userId identifies the authenticated user (sub), sessionId the auth.sessions row (jti).
+// userRole is the role CODE (e.g. "SUPER_ADMIN"), never the display name. No organization claim.
 export interface AccessTokenPayload {
     userId: string,
     roleId: string,
-    organizationId: string | null,
     userRole: string,
     sessionId: string,
 }
@@ -39,7 +38,6 @@ export async function createAccessToken(
         // Store the user's role inside the JWT payload.
         userId: payload.userId,
         roleId: payload.roleId,
-        organizationId: payload.organizationId,
         userRole: payload.userRole
     })
         // Set the signing algorithm to HS256.
@@ -82,15 +80,13 @@ export async function verifyAccessToken(token: string) {
             algorithms: ["HS256"],
         });
 
-        // Validate that the subject and role claims are strings.
-        // Return null if either claim is missing or has an invalid type.
-        const organizationId = payload.organizationId;
-
+        // Validate that the required claims are strings.
+        // Return null if any claim is missing or has an invalid type.
+        // A pre-cut-over token may still carry an organizationId claim; it is ignored (D8 revokes those sessions).
         if (
             typeof payload.sub !== "string" ||
             typeof payload.jti !== "string" ||
             typeof payload.roleId !== "string" ||
-            (typeof organizationId !== "string" && organizationId !== null) ||
             typeof payload.userRole !== "string"
         ) {
             return null;
@@ -103,7 +99,6 @@ export async function verifyAccessToken(token: string) {
             userRole: payload.userRole,
             sessionId: payload.jti,
             roleId: payload.roleId,
-            organizationId,
         };
 
     } catch {

@@ -4,7 +4,6 @@ import { createSlice, PayloadAction } from "@reduxjs/toolkit"
 
 interface AuthType {
     userId: string;
-    organizationId: string;
     firstName: string;
     lastName: string;
     role: string;
@@ -13,7 +12,6 @@ interface AuthType {
 
 const initialState: AuthType = {
     userId: "",
-    organizationId: "",
     firstName: "",
     lastName: "",
     role: "",
@@ -26,7 +24,6 @@ export const authSlices = createSlice({
     reducers: {
         setAuthDetails: (state, action: PayloadAction<AuthType>) => {
             userId: action.payload.userId;
-            organizationId: action.payload.organizationId;
             firstName: action.payload.firstName;
             lastName: action.payload.lastName;
             role: action.payload.role;

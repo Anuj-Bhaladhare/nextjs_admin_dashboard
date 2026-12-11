@@ -8,7 +8,7 @@ async function AdminAuthorization({
 }: {
   children: React.ReactNode;
 }) {
-  await requireRole(["SUPER ADMIN", "ADMIN"]);
+  await requireRole(["SUPER_ADMIN", "ADMIN"]); // role codes (P4-02)
 
   return <>{children}</>;
 }

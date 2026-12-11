@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { badRequest, isAdmin, isUuid, pool, readJson, requireActor } from "../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { badRequest, isSuperAdmin, isUuid, pool, readJson } from "../../_lib";
 
 // Validate inheritance proposal
 /**
@@ -9,6 +10,10 @@ import { badRequest, isAdmin, isUuid, pool, readJson, requireActor } from "../..
  *   post:
  *     tags: [RBAC]
  *     summary: Validate a role inheritance proposal
+ *     description: >
+ *       Dry run of POST /api/rbac/role-inheritance; never writes. Always 200 with `data.valid` and `data.reason`
+ *       (INVALID_OR_SELF_INHERITANCE, INACTIVE_OR_INVALID_ROLE, UNAUTHORIZED_SCOPE_OR_SYSTEM_ROLE for ADMIN with a
+ *       system role, CIRCULAR_INHERITANCE, or null).
  *     operationId: validateRbacRoleInheritance
  *     security:
  *       - CookieAuth: []
@@ -18,18 +23,25 @@ import { badRequest, isAdmin, isUuid, pool, readJson, requireActor } from "../..
  *         application/json:
  *           schema:
  *             type: object
- *             additionalProperties: true
+ *             required: [parentRoleId, childRoleId]
+ *             properties:
+ *               parentRoleId: { type: string, format: uuid }
+ *               childRoleId: { type: string, format: uuid }
  *     responses:
  *       '200':
- *         description: Role inheritance proposal validation completed.
+ *         description: Validation result { valid, reason }.
  *       '400':
- *         description: Inheritance proposal is invalid.
+ *         description: Invalid JSON request body.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN.
  *       '500':
  *         description: Internal server error.
  */
 export const POST = async (request: NextRequest) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.role_inheritance.create");
         if ("response" in auth) return auth.response;
         const body = await readJson(request);
         if (!body) return badRequest("Invalid JSON request body");
@@ -44,10 +56,9 @@ export const POST = async (request: NextRequest) => {
                 },
                 200,
             );
-        const roles = await pool.query(
-            "SELECT id,organization_id,is_active,is_system FROM rbac.roles WHERE id=ANY($1::uuid[])",
-            [[parentRoleId, childRoleId]],
-        );
+        const roles = await pool.query("SELECT id,is_active,is_system FROM rbac.roles WHERE id=ANY($1::uuid[])", [
+            [parentRoleId, childRoleId],
+        ]);
         const parent = roles.rows.find((r) => r.id === parentRoleId),
             child = roles.rows.find((r) => r.id === childRoleId);
         if (!parent || !child || !parent.is_active || !child.is_active)
@@ -59,19 +70,8 @@ export const POST = async (request: NextRequest) => {
                 },
                 200,
             );
-        if (parent.organization_id !== child.organization_id)
-            return jsonResponse(
-                {
-                    status: true,
-                    message: "Inheritance validation completed",
-                    data: { valid: false, reason: "CROSS_ORGANIZATION_INHERITANCE" },
-                },
-                200,
-            );
-        if (
-            isAdmin(auth.actor) &&
-            (parent.organization_id !== auth.actor.organization_id || parent.is_system || child.is_system)
-        )
+        // Reason code kept for response compatibility; with one company only the system-role part applies.
+        if (!isSuperAdmin(auth.user) && (parent.is_system || child.is_system))
             return jsonResponse(
                 {
                     status: true,
@@ -81,8 +81,17 @@ export const POST = async (request: NextRequest) => {
                 200,
             );
         const cycle = await pool.query(
-            `WITH RECURSIVE path AS (SELECT $1::uuid AS role_id UNION ALL SELECT i.parent_role_id FROM rbac.role_inheritance i JOIN path p ON i.child_role_id=p.role_id) SELECT 1 FROM path WHERE role_id=$2 LIMIT 1`,
-            [childRoleId, parentRoleId],
+            // A new link (parent P, child C) is a cycle when C is already an ancestor of P: walk up from P.
+            // UNION (not UNION ALL) ends the walk even if the table already holds a cycle.
+            `WITH RECURSIVE ancestors AS (
+                 SELECT $1::uuid AS role_id
+                 UNION
+                 SELECT i.parent_role_id
+                   FROM rbac.role_inheritance i
+                   JOIN ancestors a ON i.child_role_id = a.role_id
+             )
+             SELECT 1 FROM ancestors WHERE role_id = $2 LIMIT 1`,
+            [parentRoleId, childRoleId],
         );
         return jsonResponse(
             {

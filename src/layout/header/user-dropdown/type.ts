@@ -5,8 +5,8 @@ export interface CurrentUser {
     mobile: string;
     first_name: string;
     last_name: string;
-    role: string | null;
-    organization_id: string | null;
+    role: string | null;        // role CODE, e.g. SUPER_ADMIN
+    role_name?: string | null;  // display name
     session_id: string | null;
     role_id: string | null;
     status: string;

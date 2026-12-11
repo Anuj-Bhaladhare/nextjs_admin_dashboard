@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { badRequest, isUuid, pool, requireActor, roleVisibleTo } from "../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { badRequest, isUuid, pool, roleVisibleTo } from "../../../_lib";
 
 // Get effective permissions
 /**
@@ -28,11 +29,11 @@ import { badRequest, isUuid, pool, requireActor, roleVisibleTo } from "../../../
  */
 export const GET = async (_request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.roles.read");
         if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-        const role = await roleVisibleTo(auth.actor, roleId);
+        const role = await roleVisibleTo(auth.user, roleId);
         if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
         const direct = await pool.query(
             `SELECT p.* FROM rbac.role_permissions rp JOIN rbac.permissions p ON p.id=rp.permission_id WHERE rp.role_id=$1 AND p.is_active=TRUE`,

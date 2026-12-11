@@ -3,28 +3,53 @@ import { NextRequest, NextResponse } from "next/server";
 import { ACCESS_TOKEN_COOKIE } from "@/lib/auth/cookie";
 import { verifyAccessToken } from "@/lib/auth/jwt";
 
-const privateRoutes = [
-    "/dashboard",
-    "/admin",
-    "/members",
-    "/reports",
-    "/settings",
-    "/users",
+// Every page is private unless it is listed here (TASKS P1-01).
+// API routes and static assets never reach the proxy (see `config.matcher`);
+// API handlers do their own auth checks.
+const publicRoutes = [
+    "/login",
+    "/register",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
 ];
+
+// Public outside production only; in production these require a login.
+const nonProductionPublicRoutes = [
+    "/api-docs",
+];
+
+// Logged-in users are sent to the dashboard instead of seeing these pages.
+const guestOnlyRoutes = [
+    "/login",
+    "/register",
+];
+
+const AUTHENTICATED_HOME = "/dashboard";
 
 const matchesRoute = (pathname: string, routes: string[]) => {
     return routes.some((route) => {
         return (
             pathname === route ||
-            (route !== "/" && pathname.startsWith(`${route}/`))
+            pathname.startsWith(`${route}/`)
         );
     });
 };
 
+const isPublicRoute = (pathname: string) => {
+    if (matchesRoute(pathname, publicRoutes)) {
+        return true;
+    }
+
+    if (process.env.NODE_ENV !== "production") {
+        return matchesRoute(pathname, nonProductionPublicRoutes);
+    }
+
+    return false;
+};
+
 export const proxy = async (request: NextRequest) => {
     const { pathname } = request.nextUrl;
-
-    const isPrivateRoute = matchesRoute(pathname, privateRoutes);
 
     const token = request.cookies.get(ACCESS_TOKEN_COOKIE)?.value;
 
@@ -40,8 +65,13 @@ export const proxy = async (request: NextRequest) => {
 
     const isAuthenticated = Boolean(payload);
 
-    // Private route protection.
-    if (isPrivateRoute && !isAuthenticated) {
+    // Logged-in users do not need the login/register pages.
+    if (isAuthenticated && matchesRoute(pathname, guestOnlyRoutes)) {
+        return NextResponse.redirect(new URL(AUTHENTICATED_HOME, request.url));
+    }
+
+    // Private by default.
+    if (!isPublicRoute(pathname) && !isAuthenticated) {
         const loginUrl = new URL("/login", request.url);
 
         loginUrl.searchParams.set("callbackUrl", pathname);
@@ -67,8 +97,10 @@ export const proxy = async (request: NextRequest) => {
     return NextResponse.next();
 };
 
+// `api/` and `api$` (not plain `api`) so that /api/* stays excluded
+// while /api-docs still passes through the proxy.
 export const config = {
     matcher: [
-        "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+        "/((?!api/|api$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
     ],
 };

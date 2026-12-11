@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, requireActor, roleVisibleTo } from "../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, ROLE_COLUMNS, roleVisibleTo } from "../../../_lib";
 
 // Activate/deactivate role
 /**
@@ -37,27 +38,27 @@ import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, requireActor, 
  */
 export const PATCH = async (request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.roles.update");
         if ("response" in auth) return auth.response;
 
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
 
-        const role = await roleVisibleTo(auth.actor, roleId);
+        const role = await roleVisibleTo(auth.user, roleId);
         if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
 
-        if (role.is_system && !isSuperAdmin(auth.actor))
+        if (role.is_system && !isSuperAdmin(auth.user))
             return jsonResponse({ status: false, message: "System roles are protected" }, 403);
 
         const body = await readJson(request);
         if (!body || typeof body.isActive !== "boolean") return badRequest("isActive must be a boolean");
 
         const result = await pool.query(
-            "UPDATE rbac.roles SET is_active=$1,updated_by=$2,updated_at=NOW() WHERE id=$3 RETURNING *",
-            [body.isActive, auth.actor.id, roleId],
+            `UPDATE rbac.roles SET is_active=$1,updated_by=$2,updated_at=NOW() WHERE id=$3 RETURNING ${ROLE_COLUMNS}`,
+            [body.isActive, auth.user.id, roleId],
         );
 
-        await audit(auth.actor, "ROLE_STATUS_UPDATED", "rbac.roles", roleId, role, result.rows[0]);
+        await audit(auth.user, "ROLE_STATUS_UPDATED", "rbac.roles", roleId, role, result.rows[0]);
 
         const assigned = await pool.query(
             "SELECT COUNT(*)::int AS count FROM rbac.user_roles WHERE role_id=$1 AND is_active=TRUE",

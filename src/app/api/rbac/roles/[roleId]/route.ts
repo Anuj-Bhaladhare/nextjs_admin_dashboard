@@ -1,29 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isSuperAdmin, isUuid, pool, readJson, requireActor, roleVisibleTo } from "../../_lib";
-
-interface CurrentUser {
-    id: string;
-    role: string;
-    organization_id: string | null;
-    sessionId: string;
-    roleId: string;
-}
-
-interface UsersRole {
-    id: string;
-    organization_id: string;
-    name: string;
-    code: string;
-    description: string;
-    role_type: string;
-    is_system: boolean;
-    is_active: boolean;
-    created_by: string;
-    updated_by: string;
-    created_at: string;
-    updated_at: string;
-}
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, canModifyRole, isUuid, pool, readJson, ROLE_COLUMNS, roleVisibleTo } from "../../_lib";
 
 // Get role details
 /**
@@ -43,7 +21,13 @@ interface UsersRole {
  *           type: string
  *     responses:
  *       '200':
- *         description: Role details retrieved successfully.
+ *         description: Role details retrieved successfully (role fields plus `permissionCount`, `assignedUserCount`).
+ *       '400':
+ *         description: Invalid role ID.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN.
  *       '404':
  *         description: Role not found.
  *       '500':
@@ -54,11 +38,11 @@ export const GET = async (
     { params }: { params: Promise<{ roleId: string }> },
 ): Promise<NextResponse> => {
     try {
+        const auth = await requirePermission("rbac.roles.read");
+        if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-        const auth = await requireActor();
-        if ("response" in auth) return auth.response;
-        const role = await roleVisibleTo(auth.actor, roleId);
+        const role = await roleVisibleTo(auth.user, roleId);
         if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
         const [permissions, users] = await Promise.all([
             pool.query("SELECT COUNT(*)::int AS count FROM rbac.role_permissions WHERE role_id=$1", [roleId]),
@@ -93,6 +77,7 @@ export const GET = async (
  *   patch:
  *     tags: [RBAC]
  *     summary: Update role metadata
+ *     description: SUPER_ADMIN may update any role; ADMIN only non-system roles (ARCHITECTURE.md §9).
  *     operationId: updateRbacRole
  *     security:
  *       - CookieAuth: []
@@ -108,12 +93,19 @@ export const GET = async (
  *         application/json:
  *           schema:
  *             type: object
- *             additionalProperties: true
+ *             additionalProperties: false
+ *             properties:
+ *               name: { type: string, maxLength: 150 }
+ *               description: { type: string, nullable: true }
  *     responses:
  *       '200':
  *         description: Role metadata updated successfully.
  *       '400':
- *         description: Invalid role metadata.
+ *         description: Invalid role ID or metadata, or an unknown field.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN, or ADMIN on a system role.
  *       '404':
  *         description: Role not found.
  *       '500':
@@ -121,13 +113,13 @@ export const GET = async (
  */
 export const PATCH = async (request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
+        const auth = await requirePermission("rbac.roles.update");
+        if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-        const auth = await requireActor();
-        if ("response" in auth) return auth.response;
-        const old = await roleVisibleTo(auth.actor, roleId);
+        const old = await roleVisibleTo(auth.user, roleId);
         if (!old) return jsonResponse({ status: false, message: "Role not found" }, 404);
-        if (old.is_system && !isSuperAdmin(auth.actor))
+        if (!canModifyRole(auth.user, old))
             return jsonResponse({ status: false, message: "System roles are protected" }, 403);
         const body = await readJson(request);
         if (!body) return badRequest("Invalid JSON request body");
@@ -139,10 +131,11 @@ export const PATCH = async (request: NextRequest, { params }: { params: Promise<
         if (description !== null && description !== undefined && typeof description !== "string")
             return badRequest("Invalid description");
         const result = await pool.query(
-            "UPDATE rbac.roles SET name=$1,description=$2,updated_by=$3,updated_at=NOW() WHERE id=$4 RETURNING *",
-            [name.trim(), description ?? null, auth.actor.id, roleId],
+            `UPDATE rbac.roles SET name=$1,description=$2,updated_by=$3,updated_at=NOW() WHERE id=$4
+             RETURNING ${ROLE_COLUMNS}`,
+            [name.trim(), description ?? null, auth.user.id, roleId],
         );
-        await audit(auth.actor, "ROLE_UPDATED", "rbac.roles", roleId, old, result.rows[0]);
+        await audit(auth.user, "ROLE_UPDATED", "rbac.roles", roleId, old, result.rows[0]);
         return jsonResponse({ status: true, message: "Role metadata updated successfully", data: result.rows[0] }, 200);
     } catch (error) {
         console.error("Internal Server Error", error);
@@ -163,6 +156,9 @@ export const PATCH = async (request: NextRequest, { params }: { params: Promise<
  *   delete:
  *     tags: [RBAC]
  *     summary: Delete a custom role
+ *     description: >
+ *       Deletes a CUSTOM role that has no users, delegations, grants or inheritance links. System roles
+ *       cannot be deleted. SUPER_ADMIN and ADMIN may delete custom roles.
  *     operationId: deleteRbacRole
  *     security:
  *       - CookieAuth: []
@@ -175,23 +171,29 @@ export const PATCH = async (request: NextRequest, { params }: { params: Promise<
  *     responses:
  *       '200':
  *         description: Custom role deleted successfully.
+ *       '400':
+ *         description: Invalid role ID.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN.
  *       '404':
  *         description: Role not found.
+ *       '409':
+ *         description: System role, or the role still has dependencies.
  *       '500':
  *         description: Internal server error.
  */
 export const DELETE = async (_request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
+        const auth = await requirePermission("rbac.roles.delete");
+        if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-        const auth = await requireActor();
-        if ("response" in auth) return auth.response;
-        const role = await roleVisibleTo(auth.actor, roleId);
+        const role = await roleVisibleTo(auth.user, roleId);
         if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
         if (role.is_system || role.role_type === "SYSTEM")
             return jsonResponse({ status: false, message: "System roles cannot be deleted" }, 409);
-        if (role.organization_id === null)
-            return jsonResponse({ status: false, message: "Global roles cannot be deleted by this endpoint" }, 409);
         const client = await pool.connect();
         try {
             await client.query("BEGIN");
@@ -212,9 +214,11 @@ export const DELETE = async (_request: NextRequest, { params }: { params: Promis
                 );
             }
             await client.query("DELETE FROM rbac.role_permissions WHERE role_id=$1", [roleId]);
-            const deleted = await client.query("DELETE FROM rbac.roles WHERE id=$1 RETURNING *", [roleId]);
+            const deleted = await client.query(`DELETE FROM rbac.roles WHERE id=$1 RETURNING ${ROLE_COLUMNS}`, [
+                roleId,
+            ]);
             await client.query("COMMIT");
-            await audit(auth.actor, "ROLE_DELETED", "rbac.roles", roleId, role, deleted.rows[0]);
+            await audit(auth.user, "ROLE_DELETED", "rbac.roles", roleId, role, deleted.rows[0]);
             return jsonResponse(
                 { status: true, message: "Custom role deleted successfully", data: deleted.rows[0] },
                 200,

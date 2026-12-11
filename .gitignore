@@ -33,6 +33,7 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
+!.env.test.example
 
 # database backups (P0-01, P0-05)
 backups/
@@ -46,3 +47,6 @@ node_modules
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# generated dev-only seed (bcrypt hashes of developer-chosen test passwords; TASKS P2-05)
+/db/seeds/*_dev_*.sql

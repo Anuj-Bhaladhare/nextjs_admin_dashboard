@@ -9,7 +9,7 @@
             "name": "Secure Gate Control",
             "database": "secure_gate_control",
             "username": "tech_team_user",
-            "password": "Anuj@2000"
+            "askForPassword": true
         }
     ]
 }

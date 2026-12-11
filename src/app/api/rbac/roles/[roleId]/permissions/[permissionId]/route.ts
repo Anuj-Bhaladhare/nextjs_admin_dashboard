@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { audit, badRequest, isUuid, pool, requireActor, roleVisibleTo } from "../../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { audit, badRequest, canModifyRole, isUuid, pool, roleVisibleTo } from "../../../../_lib";
 
 // Remove one permission
 /**
@@ -36,13 +37,13 @@ export const DELETE = async (
     { params }: { params: Promise<{ roleId: string; permissionId: string }> },
 ) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.role_permissions.update");
         if ("response" in auth) return auth.response;
         const { roleId, permissionId } = await params;
         if (!isUuid(roleId) || !isUuid(permissionId)) return badRequest("Invalid role or permission ID");
-        const role = await roleVisibleTo(auth.actor, roleId);
+        const role = await roleVisibleTo(auth.user, roleId);
         if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
-        if (role.is_system && !auth.actor.role.startsWith("SUPER"))
+        if (!canModifyRole(auth.user, role))
             return jsonResponse({ status: false, message: "System roles are protected" }, 403);
         const old = await pool.query("SELECT * FROM rbac.role_permissions WHERE role_id=$1 AND permission_id=$2", [
             roleId,
@@ -53,7 +54,7 @@ export const DELETE = async (
             roleId,
             permissionId,
         ]);
-        await audit(auth.actor, "ROLE_PERMISSION_REMOVED", "rbac.roles", roleId, old.rows[0], null);
+        await audit(auth.user, "ROLE_PERMISSION_REMOVED", "rbac.roles", roleId, old.rows[0], null);
         return jsonResponse(
             { status: true, message: "Permission removed successfully", data: { roleId, permissionId } },
             200,

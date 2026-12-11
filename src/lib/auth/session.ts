@@ -26,14 +26,16 @@ export async function getCurrentUser() {
         return null;
     }
 
-    const result = await getPostgresPool().query<{ user_role: string }>(
-        `SELECT roles.name AS user_role
+    // Single organization: the session is valid when the session row, the user, the role assignment
+    // and the role are all active. role = role CODE (authorization), roleName = display text.
+    const result = await getPostgresPool().query<{ role_code: string; role_name: string }>(
+        `SELECT roles.code AS role_code,
+                roles.name AS role_name
          FROM auth.sessions AS auth_session
          JOIN core.users AS users ON users.id = auth_session.user_id
          JOIN rbac.user_roles AS user_roles
            ON user_roles.user_id = users.id
           AND user_roles.role_id = $4
-          AND user_roles.organization_id IS NOT DISTINCT FROM $5::uuid
           AND user_roles.is_active = TRUE
           AND (user_roles.expires_at IS NULL OR user_roles.expires_at > NOW())
          JOIN rbac.roles AS roles
@@ -50,19 +52,19 @@ export async function getCurrentUser() {
             payload.userId,
             hashAccessToken(token),
             payload.roleId,
-            payload.organizationId,
         ],
     );
 
-    if (result.rowCount !== 1 || !result.rows[0]?.user_role) {
+    // uq_user_roles_one_active (D10) guarantees at most one row.
+    if (result.rowCount !== 1 || !result.rows[0]?.role_code) {
         return null;
     }
 
     return {
         id: payload.userId,
-        role: result.rows[0].user_role,
-        organization_id: payload.organizationId,
+        role: result.rows[0].role_code,
+        roleName: result.rows[0].role_name,
         sessionId: payload.sessionId,
-        roleId: payload.roleId
+        roleId: payload.roleId,
     };
 }

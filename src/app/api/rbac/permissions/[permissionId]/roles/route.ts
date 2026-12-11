@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { badRequest, isAdmin, isSuperAdmin, isUuid, pool, requireActor } from "../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { badRequest, isUuid, pool, ROLE_COLUMNS } from "../../../_lib";
 
 // Get roles containing permission
 /**
@@ -9,6 +10,7 @@ import { badRequest, isAdmin, isSuperAdmin, isUuid, pool, requireActor } from ".
  *   get:
  *     tags: [RBAC]
  *     summary: Get roles containing a permission
+ *     description: Roles that hold the permission directly (not through inheritance); SUPER_ADMIN and ADMIN see all.
  *     operationId: getRbacPermissionRoles
  *     security:
  *       - CookieAuth: []
@@ -16,31 +18,31 @@ import { badRequest, isAdmin, isSuperAdmin, isUuid, pool, requireActor } from ".
  *       - in: path
  *         name: permissionId
  *         required: true
- *         schema:
- *           type: string
+ *         schema: { type: string, format: uuid }
  *     responses:
  *       '200':
- *         description: Roles containing the permission retrieved successfully.
- *       '404':
- *         description: Permission not found.
+ *         description: Roles retrieved successfully (empty list when no role has it or the permission does not exist).
+ *       '400':
+ *         description: Invalid permission ID.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN.
  *       '500':
  *         description: Internal server error.
  */
 export const GET = async (_request: NextRequest, { params }: { params: Promise<{ permissionId: string }> }) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission(["rbac.permissions.read", "rbac.roles.read"], { all: true });
         if ("response" in auth) return auth.response;
         const { permissionId } = await params;
         if (!isUuid(permissionId)) return badRequest("Invalid permission ID");
-        const values: unknown[] = [permissionId];
-        let scope = "";
-        if (isAdmin(auth.actor)) {
-            scope = " AND r.organization_id=$2";
-            values.push(auth.actor.organization_id);
-        }
         const result = await pool.query(
-            `SELECT r.* FROM rbac.role_permissions rp JOIN rbac.roles r ON r.id=rp.role_id WHERE rp.permission_id=$1${scope} ORDER BY r.name`,
-            values,
+            `SELECT ${ROLE_COLUMNS}
+               FROM rbac.roles
+              WHERE id IN (SELECT role_id FROM rbac.role_permissions WHERE permission_id = $1)
+              ORDER BY name`,
+            [permissionId],
         );
         return jsonResponse({
             status: true,

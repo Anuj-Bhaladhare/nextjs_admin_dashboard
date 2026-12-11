@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { badRequest, isUuid, pool, requireActor, roleVisibleTo } from "../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { badRequest, isUuid, pool, roleVisibleTo } from "../../../_lib";
 
 // View role usage and dependencies
 /**
@@ -37,11 +38,11 @@ export const GET = async (
     { params }: { params: Promise<{ roleId: string }> },
 ): Promise<NextResponse> => {
     try {
+        const auth = await requirePermission("rbac.roles.read");
+        if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-        const auth = await requireActor();
-        if ("response" in auth) return auth.response;
-        const role = await roleVisibleTo(auth.actor, roleId);
+        const role = await roleVisibleTo(auth.user, roleId);
         if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
 
         const response = await pool.query(

@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { pool, requireActor } from "../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { pool } from "../../_lib";
 
 // Return grouped permission catalog
 /**
@@ -20,7 +21,7 @@ import { pool, requireActor } from "../../_lib";
  */
 export const GET = async (request: NextRequest) => {
     try {
-        const auth = await requireActor();
+        const auth = await requirePermission("rbac.permissions.read");
         if ("response" in auth) return auth.response;
         const active = request.nextUrl.searchParams.get("isActive");
         const values: unknown[] = [];
@@ -46,15 +47,13 @@ export const GET = async (request: NextRequest) => {
                     permissions: [],
                 });
             if (row.id)
-                catalog
-                    .get(row.module_id)!
-                    .permissions.push({
-                        id: row.id,
-                        name: row.name,
-                        code: row.code,
-                        description: row.description,
-                        isActive: row.is_active,
-                    });
+                catalog.get(row.module_id)!.permissions.push({
+                    id: row.id,
+                    name: row.name,
+                    code: row.code,
+                    description: row.description,
+                    isActive: row.is_active,
+                });
         }
         return jsonResponse({
             status: true,

@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { badRequest, isAdmin, isUuid, pool, requireActor, roleVisibleTo } from "../../../_lib";
+import { requirePermission } from "@/lib/auth/authorize";
+import { badRequest, isUuid, pool, roleVisibleTo } from "../../../_lib";
 
 // View users assigned to role
 /**
@@ -20,7 +21,16 @@ import { badRequest, isAdmin, isUuid, pool, requireActor, roleVisibleTo } from "
  *           type: string
  *     responses:
  *       '200':
- *         description: Users assigned to the role retrieved successfully.
+ *         description: >
+ *           Users with an active, unexpired assignment of the role (id, first_name, last_name, username, email,
+ *           mobile, user_status, last_login_at, user_role_id, assigned_at, expires_at, assignment_active, assigned_by).
+ *           Returns 404 when the role has no such users.
+ *       '400':
+ *         description: Invalid role ID.
+ *       '401':
+ *         description: Not logged in.
+ *       '403':
+ *         description: Not SUPER_ADMIN or ADMIN.
  *       '404':
  *         description: Role not found.
  *       '500':
@@ -28,18 +38,12 @@ import { badRequest, isAdmin, isUuid, pool, requireActor, roleVisibleTo } from "
  */
 export const GET = async (_request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
+        const auth = await requirePermission("rbac.roles.read");
+        if ("response" in auth) return auth.response;
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-        const auth = await requireActor();
-        if ("response" in auth) return auth.response;
-        const role = await roleVisibleTo(auth.actor, roleId);
+        const role = await roleVisibleTo(auth.user, roleId);
         if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
-        const values: unknown[] = [roleId];
-        let scope = "";
-        if (isAdmin(auth.actor)) {
-            scope = " AND ur.organization_id IS NOT DISTINCT FROM $2";
-            values.push(auth.actor.organization_id);
-        }
         const response = await pool.query(
             `
                 SELECT
@@ -52,8 +56,6 @@ export const GET = async (_request: NextRequest, { params }: { params: Promise<{
                     u.status AS user_status,
                     u.last_login_at,
                     ur.id AS user_role_id,
-                    ur.organization_id,
-                    o.name AS organization_name,
                     ur.assigned_at,
                     ur.expires_at,
                     ur.is_active AS assignment_active,
@@ -61,9 +63,7 @@ export const GET = async (_request: NextRequest, { params }: { params: Promise<{
                 FROM rbac.user_roles ur
                 JOIN core.users u
                     ON u.id = ur.user_id
-                LEFT JOIN core.organizations o
-                    ON o.id = ur.organization_id
-                WHERE ur.role_id = $1${scope}
+                WHERE ur.role_id = $1
                 AND ur.is_active = TRUE
                 AND (ur.expires_at IS NULL OR ur.expires_at > NOW())
                 ORDER BY u.first_name, u.last_name, u.email;

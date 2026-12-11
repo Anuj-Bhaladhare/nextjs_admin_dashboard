@@ -2,7 +2,7 @@ import { jsonResponse } from "@/app/api/jsonResponse";
 import MeRepository from "./me.repository"
 import { getCurrentUser } from "@/lib/auth/session";
 
-const [{ getUserByUserId }] = MeRepository();
+const [{ getUserByUserId, getCompany }] = MeRepository();
 
 /**
  * @swagger
@@ -14,6 +14,9 @@ const [{ getUserByUserId }] = MeRepository();
  *     description: >
  *       Returns the profile for the authenticated user. Requires a valid
  *       access_token cookie belonging to an active, non-revoked session.
+ *       Single organization: there is no organization field; `role` is the role CODE
+ *       (e.g. SUPER_ADMIN), `role_name` its display name, and `company` comes from
+ *       core.company_profile (null when that row does not exist).
  *     operationId: getCurrentUserProfile
  *     security:
  *       - CookieAuth: []
@@ -79,15 +82,26 @@ const [{ getUserByUserId }] = MeRepository();
  *                       format: date-time
  *                     role:
  *                       type: string
- *                     organization_id:
- *                       type: [string, 'null']
- *                       format: uuid
+ *                       description: Role code, used for authorization.
+ *                       example: SUPER_ADMIN
+ *                     role_name:
+ *                       type: string
+ *                       description: Role display name.
+ *                       example: SUPER ADMIN
  *                     session_id:
  *                       type: string
  *                       format: uuid
  *                     role_id:
  *                       type: string
  *                       format: uuid
+ *                 company:
+ *                   type: [object, 'null']
+ *                   properties:
+ *                     name:
+ *                       type: string
+ *                       example: Indian Force Security Services
+ *                     logoUrl:
+ *                       type: [string, 'null']
  *       '401':
  *         description: Access token is missing, invalid, expired, or not associated with an active session.
  *         content:
@@ -103,42 +117,52 @@ const [{ getUserByUserId }] = MeRepository();
  *                   example: Unauthorized.
  *       '500':
  *         description: An unexpected server error prevented the profile from being retrieved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 status:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Internal Server Error
  */
-export async function GET() {
+export const GET = async () => {
+    try {
+        const user = await getCurrentUser();
 
-    const user = await getCurrentUser();
-    if (!user) {
+        if (!user) {
+            return jsonResponse({ status: false, message: "Unauthorized." }, 401);
+        }
+
+        const [userProfile, company] = await Promise.all([
+            getUserByUserId(user.id),
+            getCompany(),
+        ]);
+
+        if (!userProfile) {
+            return jsonResponse({ status: false, message: "Unauthorized." }, 401);
+        }
+
         return jsonResponse(
-            { 
-                status: false, 
-                message: "Unauthorized." 
-            },
-            401
-        );
-    }
-
-    const userProfile = await getUserByUserId(user?.id);
-
-    return userProfile ? 
-        jsonResponse(
-            { 
-                status: true, 
+            {
+                status: true,
                 message: "User Profile get Successfylly",
                 user: {
                     ...userProfile,
                     role: user.role,
-                    organization_id: user.organization_id,
+                    role_name: user.roleName,
                     session_id: user.sessionId,
-                    role_id: user.roleId
-                }
+                    role_id: user.roleId,
+                },
+                company,
             },
-            200
-        ) :
-        jsonResponse(
-            { 
-                status: false, 
-                message: "Unauthorized." 
-            },
-            401
+            200,
         );
-}
+    } catch (error) {
+        console.error("GET /api/auth/me failed:", error instanceof Error ? error.message : error);
+        return jsonResponse({ status: false, message: "Internal Server Error" }, 500);
+    }
+};
