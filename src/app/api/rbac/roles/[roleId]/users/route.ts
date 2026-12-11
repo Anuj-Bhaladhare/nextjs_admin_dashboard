@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
 import { badRequest, isAdmin, isUuid, pool, requireActor, roleVisibleTo } from "../../../_lib";
@@ -27,17 +26,20 @@ import { badRequest, isAdmin, isUuid, pool, requireActor, roleVisibleTo } from "
  *       '500':
  *         description: Internal server error.
  */
-export const GET = async (
-    _request:NextRequest,
-    {params}:{params:Promise<{roleId:string}>}
-) => {
+export const GET = async (_request: NextRequest, { params }: { params: Promise<{ roleId: string }> }) => {
     try {
         const { roleId } = await params;
         if (!isUuid(roleId)) return badRequest("Invalid role ID");
-        const auth=await requireActor();if("response"in auth)return auth.response;
-        const role=await roleVisibleTo(auth.actor,roleId);if(!role)return jsonResponse({status:false,message:"Role not found"},404);
-        const values:unknown[]=[roleId];let scope="";
-        if(isAdmin(auth.actor)){scope=" AND ur.organization_id IS NOT DISTINCT FROM $2";values.push(auth.actor.organization_id);}
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
+        const role = await roleVisibleTo(auth.actor, roleId);
+        if (!role) return jsonResponse({ status: false, message: "Role not found" }, 404);
+        const values: unknown[] = [roleId];
+        let scope = "";
+        if (isAdmin(auth.actor)) {
+            scope = " AND ur.organization_id IS NOT DISTINCT FROM $2";
+            values.push(auth.actor.organization_id);
+        }
         const response = await pool.query(
             `
                 SELECT
@@ -66,16 +68,16 @@ export const GET = async (
                 AND (ur.expires_at IS NULL OR ur.expires_at > NOW())
                 ORDER BY u.first_name, u.last_name, u.email;
             `,
-            [roleId]
+            [roleId],
         );
 
         if (response.rows.length === 0 || !response.rows) {
             return jsonResponse(
                 {
                     status: false,
-                    message: "No users found for the specified role"
+                    message: "No users found for the specified role",
                 },
-                404
+                404,
             );
         }
 
@@ -83,19 +85,18 @@ export const GET = async (
             {
                 status: true,
                 message: "Users retrieved successfully",
-                data: response.rows
+                data: response.rows,
             },
-            200
+            200,
         );
-
     } catch (error) {
         console.error("Internal Server Error", error);
         return jsonResponse(
             {
                 status: false,
-                message: "Internal Server Error"
-            }, 
-            500
+                message: "Internal Server Error",
+            },
+            500,
         );
     }
-}
+};

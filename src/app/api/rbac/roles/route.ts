@@ -31,7 +31,8 @@ export const GET = async (request: NextRequest): Promise<NextResponse> => {
         const conditions: string[] = [];
         const values: unknown[] = [];
         if (isAdmin(auth.actor)) {
-            if (!auth.actor.organization_id) return jsonResponse({ status: false, message: "Organization context is missing" }, 403);
+            if (!auth.actor.organization_id)
+                return jsonResponse({ status: false, message: "Organization context is missing" }, 403);
             values.push(auth.actor.organization_id);
             conditions.push(`r.organization_id=$${values.length}`);
         } else if (organizationId) {
@@ -43,29 +44,44 @@ export const GET = async (request: NextRequest): Promise<NextResponse> => {
         } else if (scope === "ORGANIZATION") {
             conditions.push("r.organization_id IS NOT NULL");
         }
-        if (search) { values.push(`%${search}%`); conditions.push(`(r.name ILIKE $${values.length} OR r.code ILIKE $${values.length})`); }
-        if (roleType === "SYSTEM" || roleType === "CUSTOM") { values.push(roleType); conditions.push(`r.role_type=$${values.length}`); }
-        if (active === "true" || active === "false") { values.push(active === "true"); conditions.push(`r.is_active=$${values.length}`); }
+        if (search) {
+            values.push(`%${search}%`);
+            conditions.push(`(r.name ILIKE $${values.length} OR r.code ILIKE $${values.length})`);
+        }
+        if (roleType === "SYSTEM" || roleType === "CUSTOM") {
+            values.push(roleType);
+            conditions.push(`r.role_type=$${values.length}`);
+        }
+        if (active === "true" || active === "false") {
+            values.push(active === "true");
+            conditions.push(`r.is_active=$${values.length}`);
+        }
         const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
         values.push(limit, offset);
         const [rows, count] = await Promise.all([
-            pool.query(`SELECT r.*, o.name AS organization_name FROM rbac.roles r LEFT JOIN core.organizations o ON o.id=r.organization_id ${where} ORDER BY r.name ASC LIMIT $${values.length-1} OFFSET $${values.length}`, values),
-            pool.query(`SELECT COUNT(*)::int AS count FROM rbac.roles r ${where}`, values.slice(0,-2)),
+            pool.query(
+                `SELECT r.*, o.name AS organization_name FROM rbac.roles r LEFT JOIN core.organizations o ON o.id=r.organization_id ${where} ORDER BY r.name ASC LIMIT $${values.length - 1} OFFSET $${values.length}`,
+                values,
+            ),
+            pool.query(`SELECT COUNT(*)::int AS count FROM rbac.roles r ${where}`, values.slice(0, -2)),
         ]);
-        return jsonResponse({ status: true, message: "Roles retrieved successfully", data: rows.rows, pagination: { page, limit, total: count.rows[0].count } });
-
+        return jsonResponse({
+            status: true,
+            message: "Roles retrieved successfully",
+            data: rows.rows,
+            pagination: { page, limit, total: count.rows[0].count },
+        });
     } catch (error) {
         console.error("Internal Server Error || GET -> /api/rbac/roles", error);
         return jsonResponse(
             {
                 status: false,
                 message: "Internal Server Error",
-            }, 
-            500
+            },
+            500,
         );
     }
-}
-
+};
 
 // Create a role
 /**
@@ -102,21 +118,36 @@ export const POST = async (request: NextRequest): Promise<NextResponse> => {
         let organizationId: string | null;
         if (isAdmin(auth.actor)) {
             organizationId = auth.actor.organization_id;
-            if (!organizationId) return jsonResponse({ status: false, message: "Organization context is missing" }, 403);
+            if (!organizationId)
+                return jsonResponse({ status: false, message: "Organization context is missing" }, 403);
         } else {
-            organizationId = body.organizationId === null || body.organizationId === undefined ? null : body.organizationId as string;
+            organizationId =
+                body.organizationId === null || body.organizationId === undefined
+                    ? null
+                    : (body.organizationId as string);
             if (organizationId !== null && !isUuid(organizationId)) return badRequest("Invalid organizationId");
         }
         if (!name || name.length > 150) return badRequest("Role name is required");
-        const code = typeof body.code === "string"
-            ? body.code.trim().toUpperCase().replace(/[^A-Z0-9]+/g,"_").replace(/^_+|_+$/g,"")
-            : name.trim().toUpperCase().replace(/[^A-Z0-9]+/g,"_").replace(/^_+|_+$/g,"");
+        const code =
+            typeof body.code === "string"
+                ? body.code
+                      .trim()
+                      .toUpperCase()
+                      .replace(/[^A-Z0-9]+/g, "_")
+                      .replace(/^_+|_+$/g, "")
+                : name
+                      .trim()
+                      .toUpperCase()
+                      .replace(/[^A-Z0-9]+/g, "_")
+                      .replace(/^_+|_+$/g, "");
         if (!code || code.length > 100) return badRequest("Invalid role code");
         if (organizationId === null && isAdmin(auth.actor)) return forbidden();
-        if (["SUPER_ADMIN","ADMIN"].includes(code)) return jsonResponse({ status:false,message:"Protected system role codes cannot be created" },403);
+        if (["SUPER_ADMIN", "ADMIN"].includes(code))
+            return jsonResponse({ status: false, message: "Protected system role codes cannot be created" }, 403);
         if (organizationId) {
-            const org = await pool.query("SELECT id,status FROM core.organizations WHERE id=$1",[organizationId]);
-            if (!org.rows[0] || org.rows[0].status !== "ACTIVE") return badRequest("Organization not found or inactive");
+            const org = await pool.query("SELECT id,status FROM core.organizations WHERE id=$1", [organizationId]);
+            if (!org.rows[0] || org.rows[0].status !== "ACTIVE")
+                return badRequest("Organization not found or inactive");
         }
         const client = await pool.connect();
         try {
@@ -124,29 +155,39 @@ export const POST = async (request: NextRequest): Promise<NextResponse> => {
             const result = await client.query(
                 `INSERT INTO rbac.roles(organization_id,name,code,description,role_type,is_system,is_active,created_by,updated_by)
                  VALUES($1,$2,$3,$4,'CUSTOM',FALSE,$5,$6,$6) RETURNING *`,
-                [organizationId,name,code,typeof body.description==="string"?body.description.trim():null,typeof body.isActive==="boolean"?body.isActive:true,auth.actor.id],
+                [
+                    organizationId,
+                    name,
+                    code,
+                    typeof body.description === "string" ? body.description.trim() : null,
+                    typeof body.isActive === "boolean" ? body.isActive : true,
+                    auth.actor.id,
+                ],
             );
             await client.query("COMMIT");
-            await audit(auth.actor,"ROLE_CREATED","rbac.roles",result.rows[0].id,null,result.rows[0]);
-            return jsonResponse({status:true,message:"Role created successfully",data:result.rows[0]},201);
+            await audit(auth.actor, "ROLE_CREATED", "rbac.roles", result.rows[0].id, null, result.rows[0]);
+            return jsonResponse({ status: true, message: "Role created successfully", data: result.rows[0] }, 201);
         } catch (error) {
             await client.query("ROLLBACK");
-            const dbError = error as {code?:string};
-            if(dbError.code==="23505")return jsonResponse({status:false,message:"A role with this code already exists in the scope"},409);
+            const dbError = error as { code?: string };
+            if (dbError.code === "23505")
+                return jsonResponse(
+                    { status: false, message: "A role with this code already exists in the scope" },
+                    409,
+                );
             throw error;
         } finally {
             client.release();
         }
-
     } catch (error) {
         console.error("Internal Server Error:", error);
 
         return jsonResponse(
             {
                 status: false,
-                message: "Internal Server Error"
+                message: "Internal Server Error",
             },
-            500
+            500,
         );
     }
 };
