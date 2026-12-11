@@ -322,3 +322,17 @@ give me complete module name that full fil complete software proble and solved g
         -> My Sessions (optional recommendation)
         -> Logout
 
+
+
+CLAUDE.md
+PRD.md
+PLAN.md
+ARCHITECTURE.md
+TASKS.md
+TECH_STACK.md
+DATABASE.md
+API.md
+DESIGN.md
+TESTING.md
+CHANGELOG.md
+
