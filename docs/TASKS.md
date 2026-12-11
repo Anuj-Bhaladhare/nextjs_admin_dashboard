@@ -7,12 +7,12 @@ Rule: tick `[x]` and set Done only after the acceptance check has actually been 
 
 | ✓ | ID | Task | Depends | Acceptance | Status |
 |---|---|---|---|---|---|
-| [ ] | P0-01 | Init git, baseline commit, `.gitignore` for `.env*`, `*.tsbuildinfo`, `backups/` | — | `git log` shows baseline; `git status` clean | Pending |
+| [x] | P0-01 | Init git, baseline commit, `.gitignore` for `.env*`, `*.tsbuildinfo`, `backups/` | — | `git log` shows baseline; `git status` clean | Done (2026-12-11, see Notes) |
 | [ ] | P0-02 | Rotate MQTT credentials from `src/lib/mqtt/password.txt`, move to `.env.local`, delete file | P0-01 | File gone; broker rejects old credentials; app connects with new | Pending |
-| [ ] | P0-03 | Create `.env.example` (all 18 vars listed in PLAN P0-3) | P0-01 | Every `process.env.X`/`requiredEnv("X")` in `src` appears in the file | Pending |
+| [x] | P0-03 | Create `.env.example` (all 18 vars listed in PLAN P0-3) | P0-01 | Every `process.env.X`/`requiredEnv("X")` in `src` appears in the file | Done (2026-12-11, see Notes) |
 | [ ] | P0-04 | Dump live schema, diff vs `docs/tables.sql` & `RBAC_TABLES.sql`, record in DATABASE.md §1 | — | Diff summary committed | Pending |
 | [ ] | P0-05 | Full DB backup + restore test | — | Scratch DB restored, row counts match | Pending |
-| [ ] | P0-06 | Record baseline `tsc`/lint/build results | P0-01 | Error counts written in Notes | Pending |
+| [x] | P0-06 | Record baseline `tsc`/lint/build results | P0-01 | Error counts written in Notes | Done (2026-12-11, see Notes) |
 | [ ] | P0-07 | Owner decisions: D3 roles, multi-role users, company code, timezone, session revoke (D8), Vitest (D9) | — | Answers recorded in ARCHITECTURE.md §6 | Pending |
 | [ ] | P0-08 | Capture regression responses (login per role, `/api/auth/me`, RBAC lists, org settings) | P0-05 | JSON files stored under `docs/testing/baseline/` | Pending |
 
@@ -126,3 +126,34 @@ Rule: tick `[x]` and set Done only after the acceptance check has actually been 
 
 ## Notes / evidence
 _(add dated entries here)_
+
+### 2026-12-11 — P0-01 git baseline
+- Repo already existed (GitHub remote, branch `single_org`), so no `git init`. Working tree was clean before the change.
+- `.gitignore`: kept existing `.env*`, `*.tsbuildinfo`, `/node_modules`; added `!.env.example`, `backups/`, `node_modules` (any depth). Verified with `git check-ignore -v`: `.env` ignored, `.env.example` not ignored, `backups/`, `node_modules/` ignored.
+- Commit `baseline` on `single_org` contains `.gitignore`, `.env.example`, this file and `CHANGELOG.md`. No application source changed.
+- Open: `tsconfig.tsbuildinfo` is still **tracked** despite the ignore rule (`tsc` rewrites it on every run) — untrack in P9-05 (`git rm --cached tsconfig.tsbuildinfo`).
+
+### 2026-12-11 — P0-03 `.env.example`
+- 18 variables, placeholder values only: `DATABASE_URL, JWT_SECRET, JWT_ISSUER, JWT_AUDIENCE, APP_NAME, APP_URL, NEXT_PUBLIC_APP_URL, SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASSWORD, EMAIL_FROM, EMAIL_REPLY_TO, MQTT_BROKER_URL, MQTT_USERNAME, MQTT_PASSWORD, MQTT_TOPIC`.
+- Check: `grep -rhoE 'process\.env\.[A-Z_]+|requiredEnv\("[A-Z_]+"\)' src` → 19 names; the list equals the file's keys except `NODE_ENV` (set by Next.js, documented in a comment).
+- Observation (not fixed): `src/axios/hook.ts` reads `process.env.APP_URL` in client code; without the `NEXT_PUBLIC_` prefix it is `undefined` in the browser.
+
+### 2026-12-11 — P0-06 baseline checks (Node 20.20.2, npm 10.8.2, Next.js 16.4.3)
+| Check | Result |
+|---|---|
+| `npm ci` | OK — 653 packages; `npm audit`: 7 vulnerabilities (1 critical `cross-spawn`, 6 moderate incl. `next` 16.0.0–16.4.4, `glob`, `minimatch`) |
+| `npx tsc --noEmit` | **11 errors, all in `src/app/api/admin/users/route.ts` lines 256–279** (TS1434 ×10, TS1435 ×1). Cause: raw SQL seed notes pasted outside a comment after the last handler. No other type errors reported (tsc may stop deeper checks of that file). |
+| `npm run lint` | **69 problems: 12 errors, 57 warnings** (51 files) |
+| `npm run build` | **Fails** at compile: `./src/app/api/admin/users/route.ts:256:8 Expected ';', '}' or <eof>` (same SQL). Later build stages (type-check, page data) did not run, so further build errors are unknown until this is fixed. |
+
+Lint errors (12):
+- `react-hooks` "setState synchronously within an effect" ×6 — `my-profile/page.tsx:132`, `organization-management/organization-settings/page.tsx:85`, `components/ui/sidebar.tsx:102`, `context/theme-context.tsx:33,57`, `hooks/use-mobile.ts:16`
+- `@typescript-eslint/no-explicit-any` ×2 — `app/api-docs/page.tsx:10`, `types/swagger-ui.d.ts:3`
+- Parsing error ×1 — `api/admin/users/route.ts:256` (same SQL)
+- `react-hooks/rules-of-hooks` ×1 — `gate-control/page.tsx:3` (`useGateControll` at top level)
+- `@next/next/no-assign-module-variable` ×1 — `app/api-docs/page.tsx:13`
+- `react/no-unescaped-entities` ×1 — `(auth)/register/page.tsx:271`
+
+Lint warnings (57): `no-unused-vars` 48, `no-unused-expressions` 6, `react-hooks/exhaustive-deps` 3.
+
+Implication: the app does not build at baseline. Removing the SQL block in `admin/users/route.ts` is already planned in P9-02; consider pulling that forward, as "keep the app building after each phase" cannot be verified until then.
