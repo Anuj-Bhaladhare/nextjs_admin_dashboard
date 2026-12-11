@@ -1,11 +1,6 @@
-
-
-
-
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
 import { badRequest, isAdmin, isSuperAdmin, isUuid, pool, requireActor } from "../../../_lib";
-
 
 // Get roles containing permission
 /**
@@ -31,22 +26,35 @@ import { badRequest, isAdmin, isSuperAdmin, isUuid, pool, requireActor } from ".
  *       '500':
  *         description: Internal server error.
  */
-export const GET = async (_request:NextRequest,{params}:{params:Promise<{permissionId:string}>}) => {
+export const GET = async (_request: NextRequest, { params }: { params: Promise<{ permissionId: string }> }) => {
     try {
-        const auth=await requireActor();if("response"in auth)return auth.response;
-        const {permissionId}=await params;if(!isUuid(permissionId))return badRequest("Invalid permission ID");
-        const values:unknown[]=[permissionId];let scope="";
-        if(isAdmin(auth.actor)){scope=" AND r.organization_id=$2";values.push(auth.actor.organization_id);}
-        const result=await pool.query(`SELECT r.* FROM rbac.role_permissions rp JOIN rbac.roles r ON r.id=rp.role_id WHERE rp.permission_id=$1${scope} ORDER BY r.name`,values);
-        return jsonResponse({status:true,message:"Roles containing permission retrieved successfully",data:result.rows});
+        const auth = await requireActor();
+        if ("response" in auth) return auth.response;
+        const { permissionId } = await params;
+        if (!isUuid(permissionId)) return badRequest("Invalid permission ID");
+        const values: unknown[] = [permissionId];
+        let scope = "";
+        if (isAdmin(auth.actor)) {
+            scope = " AND r.organization_id=$2";
+            values.push(auth.actor.organization_id);
+        }
+        const result = await pool.query(
+            `SELECT r.* FROM rbac.role_permissions rp JOIN rbac.roles r ON r.id=rp.role_id WHERE rp.permission_id=$1${scope} ORDER BY r.name`,
+            values,
+        );
+        return jsonResponse({
+            status: true,
+            message: "Roles containing permission retrieved successfully",
+            data: result.rows,
+        });
     } catch (error) {
         console.error("Internal Server Error", error);
         return jsonResponse(
             {
                 status: false,
-                message: "Internal Server Error"
-            }, 
-            500
+                message: "Internal Server Error",
+            },
+            500,
         );
     }
-}
+};
