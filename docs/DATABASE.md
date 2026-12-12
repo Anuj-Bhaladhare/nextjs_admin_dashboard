@@ -4,13 +4,13 @@ Engine: PostgreSQL (extension `pgcrypto`). Access: raw `pg` pool (`src/lib/db/cl
 
 > The SQL below is a **design draft** for review. It has not been run. Do not apply anything until P0-04 (identify live schema) and P0-05 (backup) are done.
 
-## 1. Source-of-truth problem (fix first)
+## 1. Source-of-truth problem (resolved: only `db/migrations/` defines the schema — P9-01, 2026-12-12)
 
 | File | Notes |
 |---|---|
 | `docs/tables.sql` | 21 tables, no `core.user_profiles`. Deleted from the tree in `9bff459`; read it with `git show 9fcc2d1:docs/tables.sql` |
-| `src/lib/db/tables/RBAC_TABLES.sql` | identical to `docs/tables.sql` plus `core.user_profiles` (used by `/api/users/me/profile`) |
-| `src/lib/db/query/AUTH.sql`, `securegatecontrol_rbac_dummy_seed.sql` | ad-hoc queries / multi-org demo seed |
+| `src/lib/db/tables/RBAC_TABLES.sql` → **`docs/archive/RBAC_TABLES.sql`** (P9-01) | identical to `docs/tables.sql` plus `core.user_profiles` (used by `/api/users/me/profile`) |
+| `src/lib/db/query/AUTH.sql` → **`docs/archive/AUTH.sql`** (P9-01, personal data replaced by placeholders); `securegatecontrol_rbac_dummy_seed.sql` **deleted** (P9-01; replaced by `db/seeds/`) | ad-hoc queries / multi-org demo seed |
 
 Plan: dump the live schema (`pg_dump --schema-only`) → commit as `db/migrations/0000_baseline.sql` → mark the two `.sql` files as historical (header comment pointing to `db/migrations`). From then on, **only migrations change the schema**.
 
@@ -184,7 +184,9 @@ $$;
 
 After 0003, code that no longer sends `organization_id` keeps working against the old columns (nullable), and old code still works too → safe rollback window.
 
-## 5. Contract step — 0005 (destructive; requires backup + TASKS P8-01 sign-off)
+## 5. Contract step — 0005 (destructive; requires backup + TASKS P8-01 sign-off) — written: `db/migrations/0005_single_org_contract.sql`; owner sign-off 2026-12-12; **applied on dev 2026-12-12** (staging P8-02 / production P8-03 pending; runbook in CHANGELOG "Deployment notes")
+
+> **P8-01 (2026-12-12):** the file implements the sketch below with the real names (re-verified on dev, read-only), plus: a guard `DO` block that aborts if `core.organizations` has >1 row, `core.company_profile` ≠ 1 row, an `organization_settings` key is missing from `app_settings`, or `user_data_scopes` would collide on `(user_id, scope_type, scope_id)`; **recreating `trg_validate_user_role_scope` without `organization_id` in its `UPDATE OF` list before the column drop** (otherwise `DROP COLUMN` fails on the trigger dependency — not in the sketch); dropping the delegation trigger + function (D17); unique `user_data_scopes_user_id_organization_id_scope_type_scope_i_key` → `user_data_scopes_user_id_scope_type_scope_id_key`, FK → `user_data_scopes_user_id_fkey` (`core.users`, CASCADE), `idx_user_data_scopes_user` on `(user_id)`; `DROP SCHEMA migration_archive CASCADE`. No `CASCADE` on column/table drops, so an unknown dependency fails the migration instead of silently dropping things. No down section. The SQL below is the original sketch.
 
 ```sql
 -- user_data_scopes: re-point FK from user_organizations to users

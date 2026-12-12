@@ -69,7 +69,7 @@ export function securityAlertTemplate({
         </div>
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${details}</table>
         ${renderEmailButton(dashboardUrl, "Review security activity")}
-        <p style="margin: 0; color: #64777d; font-size: 13px; line-height: 20px;">If you do not recognize this activity, contact your organization administrator.</p>`,
+        <p style="margin: 0; color: #64777d; font-size: 13px; line-height: 20px;">If you do not recognize this activity, contact your system administrator.</p>`,
     }),
     text: `${recipientName ? `Hi ${recipientName},` : "Hello,"}
 
@@ -80,6 +80,6 @@ ${textDetails}
 
 Review security activity: ${dashboardUrl}
 
-If you do not recognize this activity, contact your organization administrator.`,
+If you do not recognize this activity, contact your system administrator.`,
   };
 }

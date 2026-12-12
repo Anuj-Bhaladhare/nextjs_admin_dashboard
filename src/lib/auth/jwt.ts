@@ -22,7 +22,7 @@ const secretKey = new TextEncoder().encode(secret);
 
 // Define the structure of the access token payload.
 // userId identifies the authenticated user (sub), sessionId the auth.sessions row (jti).
-// userRole is the role CODE (e.g. "SUPER_ADMIN"), never the display name. No organization claim.
+// userRole is the role CODE (e.g. "SUPER_ADMIN"), never the display name. No tenant claim.
 export interface AccessTokenPayload {
     userId: string,
     roleId: string,
@@ -82,7 +82,7 @@ export async function verifyAccessToken(token: string) {
 
         // Validate that the required claims are strings.
         // Return null if any claim is missing or has an invalid type.
-        // A pre-cut-over token may still carry an organizationId claim; it is ignored (D8 revokes those sessions).
+        // A pre-cut-over token may still carry a legacy tenant claim; it is ignored (D8 revokes those sessions).
         if (
             typeof payload.sub !== "string" ||
             typeof payload.jti !== "string" ||

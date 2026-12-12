@@ -1,4 +1,5 @@
 import { jsonResponse } from "@/app/api/jsonResponse";
+import { requirePermission } from "@/lib/auth/authorize";
 
 
 // View global audit history
@@ -7,7 +8,7 @@ import { jsonResponse } from "@/app/api/jsonResponse";
  * /api/admin/users/{userId}/audit-logs:
  *   get:
  *     tags:
- *       - User Management - Super Admin
+ *       - User Management
  *     summary: View global user audit history
  *     description: Retrieves audit records associated with a user across the system. Reserved for ADMIN and SUPER_ADMIN users.
  *     operationId: getGlobalUserAuditLogs
@@ -46,20 +47,14 @@ import { jsonResponse } from "@/app/api/jsonResponse";
  *         description: User not found.
  *       '500':
  *         description: An unexpected server error occurred.
+ *       '501':
+ *         description: Not implemented yet (backlog).
  */
-export const GET = async() => {
-    try {
+export const GET = async () => {
+    // Auth first (CLAUDE.md §5, P10-02). Not implemented yet: backlog row 9 in
+    // docs/API-Architecture/user_management.md.
+    const auth = await requirePermission("users.audit.read");
+    if ("response" in auth) return auth.response;
 
-        console.log("View global audit history");
-
-    } catch (error) {
-        console.error("Login failed:", error);
-        return jsonResponse(
-            {  
-                status: false, 
-                message: "Internal Server Error",
-            },
-            500
-        );
-    }
-} 
+    return jsonResponse({ status: false, message: "Not implemented." }, 501);
+};

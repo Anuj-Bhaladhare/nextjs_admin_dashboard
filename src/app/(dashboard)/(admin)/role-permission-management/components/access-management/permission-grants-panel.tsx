@@ -35,7 +35,6 @@ import {
   PermissionGrantFormDialog,
   type PermissionGrantFormValues,
 } from "./permission-grant-form-dialog";
-import { organizations } from "../../mock-data";
 import type {
   PermissionGrant,
   PermissionGrantTarget,
@@ -67,13 +66,6 @@ export function PermissionGrantsPanel() {
     [permissions],
   );
 
-  function getOrganizationName(organizationId: string) {
-    return (
-      organizations.find((organization) => organization.id === organizationId)
-        ?.name ?? "Unknown organization"
-    );
-  }
-
   const getTargetName = useCallback(
     (target: PermissionGrantTarget) =>
       target.type === "role"
@@ -85,7 +77,6 @@ export function PermissionGrantsPanel() {
   );
   const [search, setSearch] = useState("");
   const [targetFilter, setTargetFilter] = useState<TargetFilter>("all");
-  const [organizationFilter, setOrganizationFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [viewGrant, setViewGrant] = useState<PermissionGrant | null>(null);
@@ -101,7 +92,6 @@ export function PermissionGrantsPanel() {
         getPermissionName(grant.permissionId),
         getPermissionKey(grant.permissionId) ?? "",
         getTargetName(grant.target),
-        getOrganizationName(grant.organizationId),
       ]
         .join(" ")
         .toLowerCase();
@@ -110,18 +100,12 @@ export function PermissionGrantsPanel() {
         searchableText.includes(normalizedSearch);
       const matchesTarget =
         targetFilter === "all" || grant.target.type === targetFilter;
-      const matchesOrganization =
-        organizationFilter === "all" ||
-        grant.organizationId === organizationFilter;
       const matchesStatus =
         statusFilter === "all" || grant.status === statusFilter;
 
-      return (
-        matchesSearch && matchesTarget && matchesOrganization && matchesStatus
-      );
+      return matchesSearch && matchesTarget && matchesStatus;
     });
   }, [
-    organizationFilter,
     permissionGrants,
     getPermissionKey,
     getPermissionName,
@@ -165,7 +149,6 @@ export function PermissionGrantsPanel() {
   function clearFilters() {
     setSearch("");
     setTargetFilter("all");
-    setOrganizationFilter("all");
     setStatusFilter("all");
   }
 
@@ -183,11 +166,11 @@ export function PermissionGrantsPanel() {
                 aria-label="Search permission grants"
                 className="ps-10"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search permissions, targets, or scope..."
+                placeholder="Search permissions or targets..."
                 value={search}
               />
             </div>
-            <div className="grid gap-3 sm:grid-cols-3 lg:w-auto lg:min-w-[38rem]">
+            <div className="grid gap-3 sm:grid-cols-2 lg:w-auto lg:min-w-[26rem]">
               <Select
                 onValueChange={(value) => {
                   if (value === "all" || value === "role" || value === "user") {
@@ -203,26 +186,6 @@ export function PermissionGrantsPanel() {
                   <SelectItem value="all">All targets</SelectItem>
                   <SelectItem value="role">Roles</SelectItem>
                   <SelectItem value="user">Users</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select
-                onValueChange={(value) => {
-                  if (typeof value === "string") {
-                    setOrganizationFilter(value);
-                  }
-                }}
-                value={organizationFilter}
-              >
-                <SelectTrigger aria-label="Filter permission grants by organization">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All organizations</SelectItem>
-                  {organizations.map((organization) => (
-                    <SelectItem key={organization.id} value={organization.id}>
-                      {organization.name}
-                    </SelectItem>
-                  ))}
                 </SelectContent>
               </Select>
               <Select
@@ -292,7 +255,6 @@ export function PermissionGrantsPanel() {
                   {[
                     "Permission",
                     "Target",
-                    "Organization / Scope",
                     "Status",
                     "Actions",
                   ].map((heading) => (
@@ -328,9 +290,6 @@ export function PermissionGrantsPanel() {
                       <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
                         {grant.target.type === "role" ? "Role" : "User"}
                       </span>
-                    </TableCell>
-                    <TableCell className="px-5 py-4 text-gray-600 dark:text-gray-300">
-                      {getOrganizationName(grant.organizationId)}
                     </TableCell>
                     <TableCell className="px-5 py-4">
                       <RbacStatusBadge status={grant.status} />
@@ -402,9 +361,6 @@ export function PermissionGrantsPanel() {
               </DetailValue>
               <DetailValue label="Target">
                 {getTargetName(viewGrant.target)}
-              </DetailValue>
-              <DetailValue label="Organization / scope">
-                {getOrganizationName(viewGrant.organizationId)}
               </DetailValue>
               <DetailValue label="Status">
                 <RbacStatusBadge status={viewGrant.status} />

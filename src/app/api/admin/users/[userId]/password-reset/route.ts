@@ -1,4 +1,5 @@
 import { jsonResponse } from "@/app/api/jsonResponse";
+import { requirePermission } from "@/lib/auth/authorize";
 
 
 // Initiate global password reset
@@ -7,7 +8,7 @@ import { jsonResponse } from "@/app/api/jsonResponse";
  * /api/admin/users/{userId}/password-reset:
  *   post:
  *     tags:
- *       - User Management - Super Admin
+ *       - User Management
  *     summary: Initiate a global user password reset
  *     description: Starts the password reset process for a user. Administrators cannot view or directly set a user's password. Reserved for ADMIN and SUPER_ADMIN users.
  *     operationId: initiateGlobalUserPasswordReset
@@ -31,20 +32,14 @@ import { jsonResponse } from "@/app/api/jsonResponse";
  *         description: User not found.
  *       '500':
  *         description: An unexpected server error occurred.
+ *       '501':
+ *         description: Not implemented yet (backlog).
  */
-export const POST = async() => {
-    try {
+export const POST = async () => {
+    // Auth first (CLAUDE.md §5, P10-02). Not implemented yet: backlog row 13 in
+    // docs/API-Architecture/user_management.md.
+    const auth = await requirePermission("users.password.reset");
+    if ("response" in auth) return auth.response;
 
-        console.log("Initiate global password reset");
-
-    } catch (error) {
-        console.error("Login failed:", error);
-        return jsonResponse(
-            {  
-                status: false, 
-                message: "Internal Server Error",
-            },
-            500
-        );
-    }
-} 
+    return jsonResponse({ status: false, message: "Not implemented." }, 501);
+};

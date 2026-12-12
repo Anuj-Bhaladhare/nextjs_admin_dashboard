@@ -265,7 +265,7 @@ export const POST = async (request: Request): Promise<NextResponse> => {
             return accountUnavailable();
         }
 
-        // Single organization: the token carries the role CODE (authorization uses codes, never names).
+        // Single company: the token carries the role CODE (authorization uses codes, never names).
         const sessionId = randomUUID();
         const jwt_token = await createAccessToken({
             userId: user.id,

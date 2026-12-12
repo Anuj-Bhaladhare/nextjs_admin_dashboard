@@ -13,7 +13,6 @@ import {
   UsersIcon,
   LockIcon,
   BarChartIcon,
-  GlobeIcon,
   KeyIcon,
   ChipIcon,
   FileIcon,
@@ -79,11 +78,6 @@ export const administrationItems: NavItem[] = [
     icon: <BoxIcon className="size-6" />,
     key: "buildingManagement",
     path: "/building-management",
-  },
-  {
-    icon: <GlobeIcon className="size-6" />,
-    key: "organizationManagement",
-    path: "/organization-management",
   },
   {
     icon: <UsersIcon className="size-6" />,

@@ -4,28 +4,11 @@ import type {
   EffectivePermissionAssignment,
   PermissionGrant,
   RbacModule,
-  RbacOrganization,
   RbacPermission,
   RbacRole,
   RoleInheritance,
   RolePermissionAssignment,
 } from "../types/rbac";
-
-export const GLOBAL_ORGANIZATION_ID = "org-global";
-
-export const organizations = [
-  { id: GLOBAL_ORGANIZATION_ID, name: "Global", scope: "global" },
-  {
-    id: "org-north-campus",
-    name: "North Campus",
-    scope: "organization",
-  },
-  {
-    id: "org-central-hospital",
-    name: "Central Hospital",
-    scope: "organization",
-  },
-] as const satisfies readonly RbacOrganization[];
 
 export const modules = [
   {
@@ -155,23 +138,21 @@ export const permissions = [
 
 export const roles = [
   {
-    id: "role-platform-admin",
-    key: "PLATFORM_ADMIN",
-    name: "Platform Administrator",
+    id: "role-super-admin",
+    key: "SUPER_ADMIN",
+    name: "Super Administrator",
     description: "Full access across the SecureGateControl platform.",
     type: "system",
-    organizationId: GLOBAL_ORGANIZATION_ID,
     status: "active",
     createdAt: "2025-01-15",
     updatedAt: "2025-10-24",
   },
   {
-    id: "role-organization-admin",
-    key: "ORGANIZATION_ADMIN",
-    name: "Organization Administrator",
-    description: "Manages access and users for an organization.",
+    id: "role-admin",
+    key: "ADMIN",
+    name: "Administrator",
+    description: "Manages day-to-day access and users for the company.",
     type: "system",
-    organizationId: "org-north-campus",
     status: "active",
     createdAt: "2025-02-02",
     updatedAt: "2025-11-03",
@@ -182,7 +163,6 @@ export const roles = [
     name: "Security Operator",
     description: "Supports visitor processing and gate operations.",
     type: "custom",
-    organizationId: "org-north-campus",
     status: "active",
     createdAt: "2025-04-10",
     updatedAt: "2025-09-18",
@@ -193,7 +173,6 @@ export const roles = [
     name: "Visitor Desk",
     description: "Registers and reviews visitor arrivals.",
     type: "custom",
-    organizationId: "org-north-campus",
     status: "inactive",
     createdAt: "2025-06-05",
     updatedAt: "2025-11-12",
@@ -201,30 +180,30 @@ export const roles = [
 ] as const satisfies readonly RbacRole[];
 
 export const directRolePermissions = [
-  { roleId: "role-platform-admin", permissionId: "permission-roles-view" },
-  { roleId: "role-platform-admin", permissionId: "permission-roles-manage" },
-  { roleId: "role-platform-admin", permissionId: "permission-users-view" },
-  { roleId: "role-platform-admin", permissionId: "permission-visitors-view" },
-  { roleId: "role-platform-admin", permissionId: "permission-visitors-create" },
-  { roleId: "role-platform-admin", permissionId: "permission-facilities-view" },
-  { roleId: "role-platform-admin", permissionId: "permission-gates-manage" },
-  { roleId: "role-platform-admin", permissionId: "permission-audit-view" },
-  { roleId: "role-platform-admin", permissionId: "permission-audit-export" },
-  { roleId: "role-organization-admin", permissionId: "permission-roles-view" },
-  { roleId: "role-organization-admin", permissionId: "permission-users-view" },
+  { roleId: "role-super-admin", permissionId: "permission-roles-view" },
+  { roleId: "role-super-admin", permissionId: "permission-roles-manage" },
+  { roleId: "role-super-admin", permissionId: "permission-users-view" },
+  { roleId: "role-super-admin", permissionId: "permission-visitors-view" },
+  { roleId: "role-super-admin", permissionId: "permission-visitors-create" },
+  { roleId: "role-super-admin", permissionId: "permission-facilities-view" },
+  { roleId: "role-super-admin", permissionId: "permission-gates-manage" },
+  { roleId: "role-super-admin", permissionId: "permission-audit-view" },
+  { roleId: "role-super-admin", permissionId: "permission-audit-export" },
+  { roleId: "role-admin", permissionId: "permission-roles-view" },
+  { roleId: "role-admin", permissionId: "permission-users-view" },
   {
-    roleId: "role-organization-admin",
+    roleId: "role-admin",
     permissionId: "permission-visitors-view",
   },
   {
-    roleId: "role-organization-admin",
+    roleId: "role-admin",
     permissionId: "permission-visitors-create",
   },
   {
-    roleId: "role-organization-admin",
+    roleId: "role-admin",
     permissionId: "permission-facilities-view",
   },
-  { roleId: "role-organization-admin", permissionId: "permission-audit-view" },
+  { roleId: "role-admin", permissionId: "permission-audit-view" },
   {
     roleId: "role-security-operator",
     permissionId: "permission-visitors-view",
@@ -273,7 +252,7 @@ export const effectiveRolePermissions = [
     sourceRoleId: "role-security-operator",
   },
   {
-    roleId: "role-organization-admin",
+    roleId: "role-admin",
     permissionId: "permission-audit-export",
     source: "grant",
     grantId: "grant-audit-export-role-admin",
@@ -286,7 +265,6 @@ export const assignedUsers = [
     roleId: "role-visitor-desk",
     name: "Maya Patel",
     email: "maya.patel@example.test",
-    organizationId: "org-north-campus",
     status: "active",
   },
   {
@@ -294,15 +272,13 @@ export const assignedUsers = [
     roleId: "role-security-operator",
     name: "Dion Chen",
     email: "dion.chen@example.test",
-    organizationId: "org-north-campus",
     status: "active",
   },
   {
     id: "user-jordan-lee",
-    roleId: "role-organization-admin",
+    roleId: "role-admin",
     name: "Jordan Lee",
     email: "jordan.lee@example.test",
-    organizationId: "org-north-campus",
     status: "active",
   },
 ] as const satisfies readonly AssignedUser[];
@@ -312,21 +288,19 @@ export const roleInheritances = [
     id: "inherit-security-visitor-desk",
     parentRoleId: "role-security-operator",
     childRoleId: "role-visitor-desk",
-    organizationId: "org-north-campus",
     status: "active",
   },
 ] as const satisfies readonly RoleInheritance[];
 
 export const delegations = [
   {
-    id: "delegation-org-admin-security-operator",
-    sourceRoleId: "role-organization-admin",
+    id: "delegation-admin-security-operator",
+    sourceRoleId: "role-admin",
     targetRoleId: "role-security-operator",
     permissionIds: [
       "permission-visitors-view",
       "permission-gates-manage",
     ],
-    organizationId: "org-north-campus",
     status: "active",
   },
 ] as const satisfies readonly Delegation[];
@@ -335,15 +309,13 @@ export const permissionGrants = [
   {
     id: "grant-audit-export-role-admin",
     permissionId: "permission-audit-export",
-    target: { type: "role", roleId: "role-organization-admin" },
-    organizationId: "org-north-campus",
+    target: { type: "role", roleId: "role-admin" },
     status: "active",
   },
   {
     id: "grant-facilities-view-user-maya",
     permissionId: "permission-facilities-view",
     target: { type: "user", userId: "user-maya-patel" },
-    organizationId: "org-north-campus",
     status: "active",
   },
 ] as const satisfies readonly PermissionGrant[];

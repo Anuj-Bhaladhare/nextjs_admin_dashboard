@@ -20,14 +20,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { organizations } from "../../mock-data";
 import { useRbacMockState } from "../rbac-mock-state-provider";
 import type { PermissionGrantTarget } from "../../types/rbac";
 
 export interface PermissionGrantFormValues {
   permissionId: string;
   target: PermissionGrantTarget;
-  organizationId: string;
 }
 
 interface PermissionGrantFormDialogProps {
@@ -39,7 +37,6 @@ interface PermissionGrantFormDialogProps {
 interface PermissionGrantFormErrors {
   permissionId?: string;
   targetId?: string;
-  organizationId?: string;
 }
 
 export function PermissionGrantFormDialog({
@@ -52,14 +49,12 @@ export function PermissionGrantFormDialog({
   const [targetType, setTargetType] =
     useState<PermissionGrantTarget["type"]>("role");
   const [targetId, setTargetId] = useState("");
-  const [organizationId, setOrganizationId] = useState("");
   const [errors, setErrors] = useState<PermissionGrantFormErrors>({});
 
   function resetForm() {
     setPermissionId("");
     setTargetType("role");
     setTargetId("");
-    setOrganizationId("");
     setErrors({});
   }
 
@@ -86,14 +81,6 @@ export function PermissionGrantFormDialog({
         targetType === "role" ? "Choose a target role." : "Choose a target user.";
     }
 
-    if (
-      !organizations.some(
-        (organization) => organization.id === organizationId,
-      )
-    ) {
-      nextErrors.organizationId = "Choose an organization or scope.";
-    }
-
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       return;
@@ -105,7 +92,6 @@ export function PermissionGrantFormDialog({
         targetType === "role"
           ? { type: "role", roleId: targetId }
           : { type: "user", userId: targetId },
-      organizationId,
     });
     onOpenChange(false);
     resetForm();
@@ -127,7 +113,7 @@ export function PermissionGrantFormDialog({
         <DialogHeader className="pe-8">
           <DialogTitle>Create Permission Grant</DialogTitle>
           <DialogDescription>
-            Grant one mock permission to a role or user in the selected scope.
+            Grant one mock permission to a role or user.
             This change is local to the current session.
           </DialogDescription>
         </DialogHeader>
@@ -236,39 +222,6 @@ export function PermissionGrantFormDialog({
               </SelectContent>
             </Select>
             <FieldError>{errors.targetId}</FieldError>
-          </Field>
-
-          <Field data-invalid={Boolean(errors.organizationId)}>
-            <FieldLabel htmlFor="grant-organization">
-              Organization / Scope <span className="text-red-500">*</span>
-            </FieldLabel>
-            <Select
-              onValueChange={(value) => {
-                if (typeof value === "string") {
-                  setOrganizationId(value);
-                  setErrors((current) => ({
-                    ...current,
-                    organizationId: undefined,
-                  }));
-                }
-              }}
-              value={organizationId || null}
-            >
-              <SelectTrigger
-                aria-invalid={Boolean(errors.organizationId)}
-                id="grant-organization"
-              >
-                <SelectValue placeholder="Select an organization or scope" />
-              </SelectTrigger>
-              <SelectContent>
-                {organizations.map((organization) => (
-                  <SelectItem key={organization.id} value={organization.id}>
-                    {organization.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <FieldError>{errors.organizationId}</FieldError>
           </Field>
 
           <DialogFooter className="mx-0 mb-0 gap-3 p-0 pt-2 sm:justify-end">

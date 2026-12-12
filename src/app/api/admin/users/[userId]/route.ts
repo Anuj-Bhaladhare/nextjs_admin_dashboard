@@ -1,4 +1,5 @@
 import { jsonResponse } from "@/app/api/jsonResponse";
+import { requirePermission } from "@/lib/auth/authorize";
 
 
 // Get any user globally
@@ -7,7 +8,7 @@ import { jsonResponse } from "@/app/api/jsonResponse";
  * /api/admin/users/{userId}:
  *   get:
  *     tags:
- *       - User Management - Super Admin
+ *       - User Management
  *     summary: Get a global user
  *     description: Retrieves a user account by ID across the system. Reserved for ADMIN and SUPER_ADMIN users.
  *     operationId: getGlobalUser
@@ -44,24 +45,17 @@ import { jsonResponse } from "@/app/api/jsonResponse";
  *         description: User not found.
  *       '500':
  *         description: An unexpected server error occurred.
+ *       '501':
+ *         description: Not implemented yet (backlog).
  */
-export const GET = async() => {
-    try {
+export const GET = async () => {
+    // Auth first (CLAUDE.md §5, P10-02). Not implemented yet: backlog row 4 in
+    // docs/API-Architecture/user_management.md.
+    const auth = await requirePermission("users.read");
+    if ("response" in auth) return auth.response;
 
-        console.log("Get any user globally");
-
-    } catch (error) {
-        console.error("Login failed:", error);
-        return jsonResponse(
-            {  
-                status: false, 
-                message: "Internal Server Error",
-            },
-            500
-        );
-    }
-} 
-
+    return jsonResponse({ status: false, message: "Not implemented." }, 501);
+};
 
 // 	Update any user's basic information
 /**
@@ -69,7 +63,7 @@ export const GET = async() => {
  * /api/admin/users/{userId}:
  *   patch:
  *     tags:
- *       - User Management - Super Admin
+ *       - User Management
  *     summary: Update a global user's basic information
  *     description: Updates basic information for a user account across the system. Reserved for ADMIN and SUPER_ADMIN users.
  *     operationId: updateGlobalUser
@@ -103,24 +97,17 @@ export const GET = async() => {
  *         description: User not found.
  *       '500':
  *         description: An unexpected server error occurred.
+ *       '501':
+ *         description: Not implemented yet (backlog).
  */
-export const PATCH = async() => {
-    try {
-        
-        console.log("Update any user's basic information");
+export const PATCH = async () => {
+    // Auth first (CLAUDE.md §5, P10-02). Not implemented yet: backlog row 5 in
+    // docs/API-Architecture/user_management.md.
+    const auth = await requirePermission("users.update");
+    if ("response" in auth) return auth.response;
 
-    } catch (error) {
-        console.error("Login failed:", error);
-        return jsonResponse(
-            {  
-                status: false, 
-                message: "Internal Server Error",
-            },
-            500
-        );
-    }
-} 
-
+    return jsonResponse({ status: false, message: "Not implemented." }, 501);
+};
 
 // 	Delete/soft-delete a global user
 /**
@@ -128,7 +115,7 @@ export const PATCH = async() => {
  * /api/admin/users/{userId}:
  *   delete:
  *     tags:
- *       - User Management - Super Admin
+ *       - User Management
  *     summary: Delete or deactivate a global user
  *     description: Deletes or soft-deletes a user account according to the applicable policy. Reserved for ADMIN and SUPER_ADMIN users.
  *     operationId: deleteGlobalUser
@@ -152,21 +139,14 @@ export const PATCH = async() => {
  *         description: User not found.
  *       '500':
  *         description: An unexpected server error occurred.
+ *       '501':
+ *         description: Not implemented yet (backlog).
  */
-export const DELETE = async() => {
-    try {
-        
-        console.log("Delete/soft-delete a global user");
+export const DELETE = async () => {
+    // Auth first (CLAUDE.md §5, P10-02). Not implemented yet: backlog row 3 in
+    // docs/API-Architecture/user_management.md.
+    const auth = await requirePermission("users.delete");
+    if ("response" in auth) return auth.response;
 
-    } catch (error) {
-        console.error("Login failed:", error);
-        return jsonResponse(
-            {  
-                status: false, 
-                message: "Internal Server Error",
-            },
-            500
-        );
-    }
-} 
-
+    return jsonResponse({ status: false, message: "Not implemented." }, 501);
+};

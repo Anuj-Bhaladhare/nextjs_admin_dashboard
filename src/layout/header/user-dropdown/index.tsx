@@ -28,12 +28,12 @@ import { cn } from "@/utils";
 import { useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
 import useUserDropdown from "./hook";
-import { CurrentUser } from "./type";
 import { useState, useEffect } from "react";
 
 import Avatar from 'react-initial-avatar';
 import { useAppDispatch, useAppSelector } from "@/redux/hooks";
 import { setUserDetails, clearUserDetails } from "@/redux/slices/user/userSlice";
+import { clearCompany, setCompany } from "@/redux/slices/company/companySlice";
 
 
 
@@ -44,7 +44,7 @@ export default function UserDropdown() {
   const pathname = usePathname();
   const [{ getCurrentUser }] = useUserDropdown();
   const [isOpen, setIsOpen] = useState(false);
-  // const [ userDetails, setUserDetails ] = useState< CurrentUser | null >(null);
+  // const [ userDetails, setUserDetails ] = useState<CurrentUser | null>(null);
 
   const currentLang = getLanguage(locale);
   const dispatch = useAppDispatch();
@@ -53,20 +53,23 @@ export default function UserDropdown() {
   useEffect( () => {
     const fetchUser = async () => {
       try {
-        const user: CurrentUser | null = await getCurrentUser();
-        if (user) {
-          dispatch(setUserDetails(user));
+        const current = await getCurrentUser();
+        if (current) {
+          dispatch(setUserDetails(current.user));
+          dispatch(setCompany(current.company));
         } else {
           dispatch(clearUserDetails());
+          dispatch(clearCompany());
         }
       } catch (error) {
         console.error("Failed to fetch user:", error);
         dispatch(clearUserDetails());
+        dispatch(clearCompany());
       }
     }
 
     fetchUser();
-  }, [getCurrentUser]);
+  }, [getCurrentUser, dispatch]);
 
   const handleSelectLanguage = (id: Locale) => {
     router.replace(pathname, { locale: id });

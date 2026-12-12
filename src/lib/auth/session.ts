@@ -26,7 +26,7 @@ export async function getCurrentUser() {
         return null;
     }
 
-    // Single organization: the session is valid when the session row, the user, the role assignment
+    // Single company: the session is valid when the session row, the user, the role assignment
     // and the role are all active. role = role CODE (authorization), roleName = display text.
     const result = await getPostgresPool().query<{ role_code: string; role_name: string }>(
         `SELECT roles.code AS role_code,

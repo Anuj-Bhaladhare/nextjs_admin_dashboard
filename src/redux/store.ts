@@ -3,14 +3,14 @@
 import { configureStore } from '@reduxjs/toolkit';
 import counterSlice from "./slices/counterSlice";
 import userSlice from "./slices/user/userSlice";
-import organizationSlice from "./slices/organization/organizationSlice";
+import companySlice from "./slices/company/companySlice";
 
 export const store = configureStore({
 
     reducer: {
         counter: counterSlice,
         user: userSlice,
-        organization: organizationSlice
+        company: companySlice
     }
 
 })

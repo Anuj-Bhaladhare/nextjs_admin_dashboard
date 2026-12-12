@@ -20,16 +20,13 @@ export const API_ENDPOINTS = {
         
     },
 
-    ORGANIZATION: {
-        CREATE_ORGANIZATION:        { url: "/api/organizations",                             method: "POST" },
-        LIST_ORGANIZATIONS:         { url: "/api/organizations",                             method: "GET" },
-        GET_ORGANIZATION_DETAILS:   { url: "/api/organizations/{organizationId}",            method: "GET" },
-        UPDATE_ORGANIZATION:        { url: "/api/organizations/{organizationId}",            method: "PATCH" },
-        ORGANIZATION_STATUS:        { url: "/api/organizations/{organizationId}/status",     method: "PATCH" },
-        GET_SETTINGS:               { url: "/api/organizations/{organizationId}/settings",   method: "GET" },
-        UPDATE_SETTINGS:            { url: "/api/organizations/{organizationId}/settings",   method: "PUT" },
-        LIST_ORGANIZATION_MEMBERS:  { url: "/api/organizations/{organizationId}/members",    method: "GET" },
-        ORGANIZATION_SUMMARY:       { url: "/api/organizations/{organizationId}/statistics", method: "GET" }
-    }
+    // Company profile, app settings and user statistics (single company, P6-01..P6-03).
+    COMPANY: {
+        GET_PROFILE:     { url: "/api/company",            method: "GET" },
+        UPDATE_PROFILE:  { url: "/api/company",            method: "PATCH" },
+        GET_SETTINGS:    { url: "/api/company/settings",   method: "GET" },
+        UPDATE_SETTINGS: { url: "/api/company/settings",   method: "PUT" },
+        GET_STATISTICS:  { url: "/api/company/statistics", method: "GET" },
+    },
 
 }

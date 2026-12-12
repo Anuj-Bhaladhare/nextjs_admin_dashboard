@@ -13,23 +13,14 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
-import { GLOBAL_ORGANIZATION_ID, organizations } from "../../mock-data";
 import type { RbacRole } from "../../types/rbac";
 
 export interface RoleFormValues {
   name: string;
   key: string;
   description: string;
-  organizationId: string;
 }
 
 interface RoleFormDialogProps {
@@ -44,14 +35,12 @@ interface RoleFormDialogProps {
 interface RoleFormErrors {
   name?: string;
   key?: string;
-  organizationId?: string;
 }
 
 const EMPTY_FORM: RoleFormValues = {
   name: "",
   key: "",
   description: "",
-  organizationId: GLOBAL_ORGANIZATION_ID,
 };
 
 export function RoleFormDialog({
@@ -68,7 +57,6 @@ export function RoleFormDialog({
           name: role.name,
           key: role.key,
           description: role.description,
-          organizationId: role.organizationId,
         }
       : EMPTY_FORM,
   );
@@ -96,10 +84,6 @@ export function RoleFormDialog({
       nextErrors.key = "A role with this key already exists.";
     }
 
-    if (!organizations.some((org) => org.id === values.organizationId)) {
-      nextErrors.organizationId = "Choose an organization scope.";
-    }
-
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       return;
@@ -109,7 +93,6 @@ export function RoleFormDialog({
       name: values.name.trim(),
       key: values.key.trim(),
       description: values.description.trim(),
-      organizationId: values.organizationId,
     });
     onOpenChange(false);
   }
@@ -124,7 +107,7 @@ export function RoleFormDialog({
           <DialogDescription>
             {isEditing
               ? "Update the role name and description."
-              : "Create a custom role for the selected organization scope."}
+              : "Create a custom role for the company."}
           </DialogDescription>
         </DialogHeader>
 
@@ -221,58 +204,6 @@ export function RoleFormDialog({
               ) : null}
             </Field>
 
-            <Field data-invalid={Boolean(errors.organizationId)}>
-              <FieldLabel htmlFor="rbac-role-organization">
-                Organization Scope
-              </FieldLabel>
-              {isEditing ? (
-                <>
-                  <Input
-                    disabled
-                    id="rbac-role-organization"
-                    value={
-                      organizations.find(
-                        (org) => org.id === values.organizationId,
-                      )?.name ?? "Unknown organization"
-                    }
-                  />
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Organization scope is read-only when editing.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <Select
-                    onValueChange={(value) => {
-                      if (typeof value !== "string") {
-                        return;
-                      }
-
-                      setValues((current) => ({
-                        ...current,
-                        organizationId: value,
-                      }));
-                    }}
-                    value={values.organizationId}
-                  >
-                    <SelectTrigger
-                      aria-invalid={Boolean(errors.organizationId)}
-                      id="rbac-role-organization"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {organizations.map((org) => (
-                        <SelectItem key={org.id} value={org.id}>
-                          {org.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FieldError>{errors.organizationId}</FieldError>
-                </>
-              )}
-            </Field>
           </div>
 
           <DialogFooter className="mx-0 mb-0 gap-3 p-0 pt-2 sm:justify-end">

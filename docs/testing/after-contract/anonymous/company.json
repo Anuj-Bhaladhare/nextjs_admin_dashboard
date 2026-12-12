@@ -1,0 +1,11 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/company"
+  },
+  "status": 401,
+  "body": {
+    "status": false,
+    "message": "Unauthorized"
+  }
+}

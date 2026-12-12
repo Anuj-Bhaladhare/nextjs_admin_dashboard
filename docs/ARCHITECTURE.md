@@ -32,13 +32,13 @@ The **schema** is multi-organization; the **running system is effectively single
 - `src/app/api/admin/users/route.ts` (trailing notes) shows the real setup: one organization "Indian Force Security Services" (`IFSS-GROUP-00001`), the admin role was `UPDATE`d to belong to it, and the admin user was attached to it. ✅
 - There is **no organization switcher** and no per-request organization selection: login picks the org from the *first* `rbac.user_roles` row (`getUserRoleByUserID`, no ORDER BY, no `is_active` filter). ✅
 - ⚠️ A truly "global" user (role with `organization_id IS NULL`, e.g. the documented SUPER_ADMIN design) **cannot log in**: `getOrganizationByOrganizationID(null)` returns a `NextResponse` object instead of a row, `organizationId` becomes `undefined`, the claim is omitted from the JWT, and `verifyAccessToken` rejects tokens whose `organizationId` is neither string nor null. This explains why the admin role was moved into the IFSS org.
-- Dev seed `src/lib/db/query/securegatecontrol_rbac_dummy_seed.sql` creates several "Demo Organization N" rows — test data only. ✅ Confirmed by owner (D13): all organizations other than `IFSS-GROUP-00001` are test data and may be deleted (dev DB on 2026-12-11: `ORG-001…010`, `ACME001`, `GST-CODE-01`, `GST-CODE-1`, `ANUJ-002`, `ANUJ-003`).
+- Dev seed `src/lib/db/query/securegatecontrol_rbac_dummy_seed.sql` (deleted in P9-01) created several "Demo Organization N" rows — test data only. ✅ Confirmed by owner (D13): all organizations other than `IFSS-GROUP-00001` are test data and may be deleted (dev DB on 2026-12-11: `ORG-001…010`, `ACME001`, `GST-CODE-01`, `GST-CODE-1`, `ANUJ-002`, `ANUJ-003`).
 
 **Conclusion:** converting to single-organization removes a layer that the product never actually used, and fixes a latent login bug.
 
 ## 3. Inventory of multi-organization code
 
-### 3.1 Database (`docs/tables.sql`, `src/lib/db/tables/RBAC_TABLES.sql`)
+### 3.1 Database (`docs/tables.sql`, `src/lib/db/tables/RBAC_TABLES.sql` — both history now; see `docs/archive/`)
 | Object | Org coupling | Decision |
 |---|---|---|
 | `core.organizations` | the tenant table | **Replace** with single-row `core.company_profile` (data copied from IFSS row) |
@@ -140,6 +140,7 @@ Auth token/session mechanism, bcrypt, cookie config, email infra, MQTT lib (exce
 | D14 | Soak period on staging before the destructive contract migration (0005): **2 weeks** | Rollback of 0005 is restore-only | **Accepted** (owner, 2026-12-11) |
 | D15 | Test-data cleanup (P2-03 R1–R3) is migration `0001_single_org_data_cleanup.sql`, not a separate data script; deleted rows are copied to schema `migration_archive` so its down section can restore them; 0005 (contract) drops the archive | Owner asked for it as the first migration; archiving keeps the expand phase reversible (D6) without a restore | **Accepted** (owner instruction, 2026-12-11) — supersedes the "separate data script" wording in P2-03 |
 | D16 | Role visibility (§9): SUPER_ADMIN sees and may change every role; ADMIN **sees every role**, may change only **non-system** roles, system roles (`SUPER_ADMIN`, `ADMIN`) are read-only to ADMIN; ADMIN assigns only permissions granted to its own role (`role_permission_grants.delegator_role_id`) | Former `docs/RBAS.md` §2/§7 (git `9fcc2d1`): ADMIN creates operational and custom roles, "within allowed permissions", never ADMIN/SUPER ADMIN, never raises its own privileges. One company → nothing to hide from ADMIN; protection is on writes | **Proposed** — implemented in P5-01 (rule suggested in the task prompt); owner to confirm |
+| D17 | Contract migration 0005 triggers: keep `trg_validate_user_role_scope` with the org-free `rbac.validate_user_role_scope()` from 0003 (role exists and is active), **recreated** as `BEFORE INSERT OR UPDATE OF user_id, role_id` because the old column list named `organization_id`; **drop** `trg_validate_role_delegation_scope` and `rbac.validate_role_delegation_scope()` (no-op since 0003; FKs guarantee both roles exist) | §5 row "trigger `rbac.validate_user_role_scope()` → Replace"; the delegation trigger only compared organizations | **Accepted** (owner approved the P8-01 contract migration, 2026-12-12) |
 
 ## 7. Performance & scalability notes
 Removing org filters simplifies indexes (`idx_*_organization` dropped) and queries; no performance risk. Effective-permission lookup per request adds 1 query — cache per request (React `cache()`) and optionally embed permission codes in session row later if needed. Single company ≠ single server: keep the pool singleton and stateless handlers so horizontal scaling stays possible (fix S10 before running 2+ instances).
@@ -201,6 +202,7 @@ Rules behind it:
 - ADMIN's own role is `ADMIN`, a system role, so ADMIN can never add permissions to itself or edit `SUPER_ADMIN`/`ADMIN` (no self-escalation).
 - Checks compare role **codes** (`SUPER_ADMIN`, `ADMIN`) and the `is_system` flag, never role names.
 - Delegations, permission grants and role inheritance (P5-04..P5-06): SUPER_ADMIN and ADMIN read all of them; ADMIN may create, change or remove only those whose roles are **all non-system** — a link that involves `SUPER_ADMIN` or `ADMIN` is read-only to ADMIN (403; validate endpoints report it as invalid). Before P5 the same effect came from organization scoping (system roles had no organization).
+- Since P5-08 the route's permission code decides first: the seed makes delegation, grant and inheritance **writes** system-level, so ADMIN reads them but gets 403 on create/change/remove. The ADMIN rules above still apply to any non-SUPER_ADMIN role that is given those codes.
 - Role inheritance direction: the child role gets the parent role's permissions. A new link (parent P, child C) is refused as a cycle when C is already an ancestor of P.
 - Restricting an ADMIN to parts of the company (buildings, gates) is a *data* scope (`rbac.user_data_scopes`), not role visibility.
 - Open question for the owner (not changed in P5-01): the grant check matches on `delegator_role_id` only, not on `target_role_id` — a grant made for role A also lets ADMIN assign that permission to role B. See TASKS Notes P5-01.

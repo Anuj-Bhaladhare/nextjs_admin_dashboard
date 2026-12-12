@@ -20,19 +20,12 @@ export interface RbacPermission {
   status: RbacStatus;
 }
 
-export interface RbacOrganization {
-  id: string;
-  name: string;
-  scope: "global" | "organization";
-}
-
 export interface RbacRole {
   id: string;
   key: string;
   name: string;
   description: string;
   type: RoleType;
-  organizationId: string;
   status: RbacStatus;
   createdAt: string;
   updatedAt: string;
@@ -56,7 +49,6 @@ export interface AssignedUser {
   roleId: string;
   name: string;
   email: string;
-  organizationId: string;
   status: RbacStatus;
 }
 
@@ -64,7 +56,6 @@ export interface RoleInheritance {
   id: string;
   parentRoleId: string;
   childRoleId: string;
-  organizationId: string;
   status: RbacStatus;
 }
 
@@ -73,7 +64,6 @@ export interface Delegation {
   sourceRoleId: string;
   targetRoleId: string;
   permissionIds: string[];
-  organizationId: string;
   status: RbacStatus;
 }
 
@@ -85,6 +75,5 @@ export interface PermissionGrant {
   id: string;
   permissionId: string;
   target: PermissionGrantTarget;
-  organizationId: string;
   status: RbacStatus;
 }

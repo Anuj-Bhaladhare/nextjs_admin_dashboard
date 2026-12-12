@@ -31,7 +31,6 @@ import {
 
 import { RbacStatusBadge } from "../rbac-status-badge";
 import { useRbacMockState } from "../rbac-mock-state-provider";
-import { organizations } from "../../mock-data";
 import type { Delegation, RbacStatus } from "../../types/rbac";
 import {
   DelegationFormDialog,
@@ -58,13 +57,6 @@ export function DelegationsPanel() {
     [roles],
   );
 
-  function getOrganizationName(organizationId: string) {
-    return (
-      organizations.find((organization) => organization.id === organizationId)
-        ?.name ?? "Unknown organization"
-    );
-  }
-
   const getPermissionNames = useCallback(
     (permissionIds: string[]) =>
       permissionIds.map(
@@ -76,7 +68,6 @@ export function DelegationsPanel() {
   );
 
   const [search, setSearch] = useState("");
-  const [organizationFilter, setOrganizationFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [formDialog, setFormDialog] = useState<FormDialogState>(null);
   const [viewDelegation, setViewDelegation] = useState<Delegation | null>(null);
@@ -89,7 +80,6 @@ export function DelegationsPanel() {
       const searchableText = [
         getRoleName(delegation.sourceRoleId),
         getRoleName(delegation.targetRoleId),
-        getOrganizationName(delegation.organizationId),
         ...getPermissionNames(delegation.permissionIds),
       ]
         .join(" ")
@@ -97,19 +87,15 @@ export function DelegationsPanel() {
       const matchesSearch =
         normalizedSearch.length === 0 ||
         searchableText.includes(normalizedSearch);
-      const matchesOrganization =
-        organizationFilter === "all" ||
-        delegation.organizationId === organizationFilter;
       const matchesStatus =
         statusFilter === "all" || delegation.status === statusFilter;
 
-      return matchesSearch && matchesOrganization && matchesStatus;
+      return matchesSearch && matchesStatus;
     });
   }, [
     delegations,
     getPermissionNames,
     getRoleName,
-    organizationFilter,
     search,
     statusFilter,
   ]);
@@ -178,7 +164,6 @@ export function DelegationsPanel() {
 
   function clearFilters() {
     setSearch("");
-    setOrganizationFilter("all");
     setStatusFilter("all");
   }
 
@@ -196,31 +181,11 @@ export function DelegationsPanel() {
                 aria-label="Search delegations"
                 className="ps-10"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search roles, scope, or capabilities..."
+                placeholder="Search roles or capabilities..."
                 value={search}
               />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:w-auto lg:min-w-[26rem]">
-              <Select
-                onValueChange={(value) => {
-                  if (typeof value === "string") {
-                    setOrganizationFilter(value);
-                  }
-                }}
-                value={organizationFilter}
-              >
-                <SelectTrigger aria-label="Filter delegations by organization">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All organizations</SelectItem>
-                  {organizations.map((organization) => (
-                    <SelectItem key={organization.id} value={organization.id}>
-                      {organization.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="grid gap-3 lg:w-auto lg:min-w-[13rem]">
               <Select
                 onValueChange={(value) => {
                   if (
@@ -288,7 +253,6 @@ export function DelegationsPanel() {
                   {[
                     "Source Role",
                     "Target Role",
-                    "Organization / Scope",
                     "Capabilities",
                     "Status",
                     "Actions",
@@ -314,9 +278,6 @@ export function DelegationsPanel() {
                     </TableCell>
                     <TableCell className="px-5 py-4 text-gray-600 dark:text-gray-300">
                       {getRoleName(delegation.targetRoleId)}
-                    </TableCell>
-                    <TableCell className="px-5 py-4 text-gray-600 dark:text-gray-300">
-                      {getOrganizationName(delegation.organizationId)}
                     </TableCell>
                     <TableCell className="px-5 py-4 text-gray-600 dark:text-gray-300">
                       {delegation.permissionIds.length}{" "}
@@ -413,9 +374,6 @@ export function DelegationsPanel() {
               </DetailValue>
               <DetailValue label="Target role">
                 {getRoleName(viewDelegation.targetRoleId)}
-              </DetailValue>
-              <DetailValue label="Organization / scope">
-                {getOrganizationName(viewDelegation.organizationId)}
               </DetailValue>
               <DetailValue label="Status">
                 <RbacStatusBadge status={viewDelegation.status} />

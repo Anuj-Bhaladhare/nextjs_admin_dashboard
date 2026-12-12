@@ -2,7 +2,6 @@
 
 import {
   ArrowLeft,
-  Building2,
   CalendarDays,
   GitBranch,
   KeyRound,
@@ -40,7 +39,6 @@ import { Link, useRouter } from "@/i18n/navigation";
 
 import { useRbacMockState } from "../rbac-mock-state-provider";
 import { RbacStatusBadge } from "../rbac-status-badge";
-import { organizations } from "../../mock-data";
 import type {
   EffectivePermissionAssignment,
   RbacPermission,
@@ -70,13 +68,6 @@ function formatDate(value: string) {
     dateStyle: "medium",
     timeZone: "UTC",
   }).format(new Date(value));
-}
-
-function getOrganizationName(organizationId: string) {
-  return (
-    organizations.find((organization) => organization.id === organizationId)
-      ?.name ?? "Unknown organization"
-  );
 }
 
 function Panel({
@@ -606,12 +597,6 @@ export function RoleDetailsWorkspace({ roleId }: RoleDetailsWorkspaceProps) {
                 <DetailValue label="Role type">
                   {role.type === "system" ? "System" : "Custom"}
                 </DetailValue>
-                <DetailValue label="Organization scope">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Building2 aria-hidden="true" className="size-4" />
-                    {getOrganizationName(role.organizationId)}
-                  </span>
-                </DetailValue>
                 <DetailValue label="Status">
                   <RbacStatusBadge status={role.status} />
                 </DetailValue>
@@ -874,7 +859,7 @@ export function RoleDetailsWorkspace({ roleId }: RoleDetailsWorkspaceProps) {
                 <Table className="min-w-[680px] text-left text-sm">
                   <TableHeader>
                     <TableRow className="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900/40">
-                      {["Name", "Email", "Organization", "Status"].map(
+                      {["Name", "Email", "Status"].map(
                         (heading) => (
                           <TableCell
                             className="px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400"
@@ -898,9 +883,6 @@ export function RoleDetailsWorkspace({ roleId }: RoleDetailsWorkspaceProps) {
                         </TableCell>
                         <TableCell className="px-4 py-3 text-gray-600 dark:text-gray-300">
                           {assignedUser.email}
-                        </TableCell>
-                        <TableCell className="px-4 py-3 text-gray-600 dark:text-gray-300">
-                          {getOrganizationName(assignedUser.organizationId)}
                         </TableCell>
                         <TableCell className="px-4 py-3">
                           <RbacStatusBadge status={assignedUser.status} />
@@ -950,7 +932,6 @@ export function RoleDetailsWorkspace({ roleId }: RoleDetailsWorkspaceProps) {
                         "Relationship",
                         "Related Role",
                         "Capabilities",
-                        "Scope",
                         "Status",
                       ].map((heading) => (
                         <TableCell
@@ -994,9 +975,6 @@ export function RoleDetailsWorkspace({ roleId }: RoleDetailsWorkspaceProps) {
                             {capabilityNames.length
                               ? capabilityNames.join(", ")
                               : "No capabilities"}
-                          </TableCell>
-                          <TableCell className="px-4 py-3 text-gray-600 dark:text-gray-300">
-                            {getOrganizationName(delegation.organizationId)}
                           </TableCell>
                           <TableCell className="px-4 py-3">
                             <RbacStatusBadge status={delegation.status} />

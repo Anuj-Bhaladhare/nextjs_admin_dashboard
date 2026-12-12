@@ -132,7 +132,6 @@
       "reports": "Reports",
 
       "buildingManagement": "Building Management",
-      "organizationManagement": "Organization Management",
       "employeeManagement": "Employee Management",
       "credentialManagement": "Credential Management",
       "userManagement": "User Management",
@@ -888,6 +887,88 @@
         "completed": "Completed",
         "inProgress": "In Progress"
       }
+    }
+  },
+  "systemSettings": {
+    "eyebrow": "Administration",
+    "title": "System settings",
+    "subtitle": "Company profile and application settings for the whole system.",
+    "readOnlyBadge": "Read only",
+    "tabs": {
+      "ariaLabel": "System settings sections",
+      "profile": "Company profile",
+      "settings": "Settings"
+    },
+    "errors": {
+      "loadAccess": "Could not check your permissions.",
+      "generic": "Something went wrong. Please try again."
+    },
+    "profile": {
+      "heading": "Company profile",
+      "description": "How the company appears across SecureGate, in emails and on reports.",
+      "readOnlyNotice": "You can view the company profile. Changing it needs the permission company.update.",
+      "loading": "Loading company profile…",
+      "notSetUp": "The company profile has not been set up yet.",
+      "loadError": "Could not load the company profile.",
+      "sections": {
+        "identity": "Identity",
+        "contact": "Contact",
+        "address": "Address",
+        "regional": "Regional"
+      },
+      "fields": {
+        "name": "Company name",
+        "code": "Company code",
+        "codeHelp": "Short unique code used in exports and integrations.",
+        "description": "Description",
+        "legalName": "Legal name",
+        "email": "Email",
+        "phone": "Phone",
+        "logoUrl": "Logo URL",
+        "logoUrlHelp": "An http(s) URL or a path starting with /.",
+        "line1": "Address line 1",
+        "line2": "Address line 2",
+        "city": "City",
+        "state": "State / region",
+        "postalCode": "Postal code",
+        "country": "Country",
+        "timezone": "Time zone",
+        "timezoneHelp": "IANA name, for example Asia/Kolkata. Used for reports and schedules."
+      },
+      "optional": "(optional)",
+      "save": "Save changes",
+      "saving": "Saving…",
+      "discard": "Discard changes",
+      "noChanges": "No changes to save.",
+      "saved": "Company profile saved.",
+      "lastUpdated": "Last updated {date}"
+    },
+    "settings": {
+      "heading": "Application settings",
+      "description": "Key/value settings stored as JSON. Keys are unique; values can be any JSON.",
+      "readOnlyNotice": "You can view settings. Changing them needs the permission settings.update.",
+      "noAccess": "You do not have permission to view application settings (settings.read).",
+      "loading": "Loading settings…",
+      "loadError": "Could not load settings.",
+      "empty": "No settings yet.",
+      "emptyEditable": "No settings yet. Add the first one.",
+      "searchLabel": "Search settings",
+      "searchPlaceholder": "Search setting keys",
+      "count": "{count, plural, =0 {No settings} one {# setting} other {# settings}}",
+      "add": "Add setting",
+      "newSetting": "New setting",
+      "key": "Setting key",
+      "keyHelp": "Up to 150 characters. Saving an existing key replaces its value.",
+      "value": "Setting value",
+      "valueHelp": "Enter valid JSON: an object, array, string or number. false, 0, \"\" and null are not accepted — wrap them in an object.",
+      "invalidJson": "The value is not valid JSON.",
+      "keyRequired": "Enter a setting key.",
+      "save": "Save setting",
+      "saving": "Saving…",
+      "discard": "Discard",
+      "saved": "Setting {key} saved.",
+      "selectHint": "Select a setting to see its value.",
+      "updated": "Updated {date}"
     }
   }
 }

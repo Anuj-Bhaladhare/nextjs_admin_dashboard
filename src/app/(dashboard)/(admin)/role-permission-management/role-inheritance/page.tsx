@@ -34,24 +34,14 @@ import { Link } from "@/i18n/navigation";
 import { useRbacMockState } from "../components/rbac-mock-state-provider";
 import { RbacPageHeader } from "../components/rbac-page-header";
 import { RbacStatusBadge } from "../components/rbac-status-badge";
-import { organizations } from "../mock-data";
 import type { RbacRole, RoleInheritance, RbacStatus } from "../types/rbac";
 
 type StatusFilter = RbacStatus | "all";
-type OrganizationFilter = string | "all";
 type RelationshipErrors = {
   parentRoleId?: string;
   childRoleId?: string;
-  organizationId?: string;
   relationship?: string;
 };
-
-function getOrganizationName(organizationId: string) {
-  return (
-    organizations.find((organization) => organization.id === organizationId)
-      ?.name ?? "Unknown organization"
-  );
-}
 
 function wouldCreateCycle(
   parentRoleId: string,
@@ -90,7 +80,6 @@ function wouldCreateCycle(
 function validateRelationship(
   parentRoleId: string,
   childRoleId: string,
-  organizationId: string,
   roles: readonly RbacRole[],
   relationships: readonly RoleInheritance[],
 ): RelationshipErrors {
@@ -101,9 +90,6 @@ function validateRelationship(
   }
   if (!roles.some((role) => role.id === childRoleId)) {
     errors.childRoleId = "Choose a child role.";
-  }
-  if (!organizations.some((organization) => organization.id === organizationId)) {
-    errors.organizationId = "Choose an organization or scope.";
   }
 
   if (parentRoleId && childRoleId) {
@@ -139,12 +125,9 @@ function RoleInheritanceWorkspace() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [organizationFilter, setOrganizationFilter] =
-    useState<OrganizationFilter>("all");
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [parentRoleId, setParentRoleId] = useState("");
   const [childRoleId, setChildRoleId] = useState("");
-  const [organizationId, setOrganizationId] = useState("");
   const [formErrors, setFormErrors] = useState<RelationshipErrors>({});
   const [detailsRelationship, setDetailsRelationship] =
     useState<RoleInheritance | null>(null);
@@ -166,18 +149,14 @@ function RoleInheritanceWorkspace() {
           .some((value) => value?.toLowerCase().includes(query));
       const matchesStatus =
         statusFilter === "all" || relationship.status === statusFilter;
-      const matchesOrganization =
-        organizationFilter === "all" ||
-        relationship.organizationId === organizationFilter;
 
-      return matchesSearch && matchesStatus && matchesOrganization;
+      return matchesSearch && matchesStatus;
     });
-  }, [organizationFilter, roleInheritances, roles, search, statusFilter]);
+  }, [roleInheritances, roles, search, statusFilter]);
 
   function resetForm() {
     setParentRoleId("");
     setChildRoleId("");
-    setOrganizationId("");
     setFormErrors({});
   }
 
@@ -190,7 +169,6 @@ function RoleInheritanceWorkspace() {
     const errors = validateRelationship(
       parentRoleId,
       childRoleId,
-      organizationId,
       roles,
       roleInheritances,
     );
@@ -210,7 +188,6 @@ function RoleInheritanceWorkspace() {
       id: `inheritance-${crypto.randomUUID()}`,
       parentRoleId,
       childRoleId,
-      organizationId,
       status: "active",
     };
 
@@ -241,7 +218,6 @@ function RoleInheritanceWorkspace() {
   function clearFilters() {
     setSearch("");
     setStatusFilter("all");
-    setOrganizationFilter("all");
   }
 
   return (
@@ -259,7 +235,7 @@ function RoleInheritanceWorkspace() {
 
       <section className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
         <div className="flex flex-col gap-4 border-b border-gray-200 p-4 dark:border-gray-800 sm:p-5">
-          <div className="grid gap-3 lg:grid-cols-[minmax(16rem,1fr)_12rem_12rem]">
+          <div className="grid gap-3 lg:grid-cols-[minmax(16rem,1fr)_12rem]">
             <div className="relative">
               <Search
                 aria-hidden="true"
@@ -292,26 +268,6 @@ function RoleInheritanceWorkspace() {
                 <SelectItem value="all">All statuses</SelectItem>
                 <SelectItem value="active">Active</SelectItem>
                 <SelectItem value="inactive">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select
-              onValueChange={(value) => {
-                if (typeof value === "string") {
-                  setOrganizationFilter(value);
-                }
-              }}
-              value={organizationFilter}
-            >
-              <SelectTrigger aria-label="Filter by organization or scope">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All organizations</SelectItem>
-                {organizations.map((organization) => (
-                  <SelectItem key={organization.id} value={organization.id}>
-                    {organization.name}
-                  </SelectItem>
-                ))}
               </SelectContent>
             </Select>
           </div>
@@ -366,7 +322,6 @@ function RoleInheritanceWorkspace() {
                   {[
                     "Parent Role",
                     "Child Role",
-                    "Organization / Scope",
                     "Status",
                     "Actions",
                   ].map((heading) => (
@@ -401,9 +356,6 @@ function RoleInheritanceWorkspace() {
                       >
                         {getRoleName(relationship.childRoleId)}
                       </Link>
-                    </TableCell>
-                    <TableCell className="px-5 py-4 text-gray-600 dark:text-gray-300">
-                      {getOrganizationName(relationship.organizationId)}
                     </TableCell>
                     <TableCell className="px-5 py-4">
                       <RbacStatusBadge status={relationship.status} />
@@ -532,39 +484,6 @@ function RoleInheritanceWorkspace() {
               <FieldError>{formErrors.childRoleId}</FieldError>
             </Field>
 
-            <Field data-invalid={Boolean(formErrors.organizationId)}>
-              <FieldLabel htmlFor="inheritance-organization">
-                Organization / Scope{" "}
-                <span className="text-red-500">*</span>
-              </FieldLabel>
-              <Select
-                onValueChange={(value) => {
-                  if (typeof value === "string") {
-                    setOrganizationId(value);
-                  }
-                }}
-                value={organizationId || null}
-              >
-                <SelectTrigger
-                  aria-invalid={Boolean(formErrors.organizationId)}
-                  id="inheritance-organization"
-                >
-                  <SelectValue placeholder="Select an organization or scope" />
-                </SelectTrigger>
-                <SelectContent>
-                  {organizations.map((organization) => (
-                    <SelectItem
-                      key={organization.id}
-                      value={organization.id}
-                    >
-                      {organization.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldError>{formErrors.organizationId}</FieldError>
-            </Field>
-
             <DialogFooter className="mx-0 mb-0 gap-3 p-0 pt-2 sm:justify-end">
               <Button
                 onClick={() => setAddDialogOpen(false)}
@@ -627,14 +546,6 @@ function RoleInheritanceWorkspace() {
                   >
                     {getRoleName(detailsRelationship.childRoleId)}
                   </Link>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  Organization / Scope
-                </dt>
-                <dd className="mt-1 text-sm text-gray-800 dark:text-gray-200">
-                  {getOrganizationName(detailsRelationship.organizationId)}
                 </dd>
               </div>
               <div>

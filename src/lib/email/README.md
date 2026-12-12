@@ -7,7 +7,7 @@ For example, you should be able to send emails from:
 - Forgot Password
 - User Registration
 - Email Verification
-- Organization Invitations
+- User Invitations
 - Account Activation
 - Password Changed Notification
 - Admin Notifications
@@ -57,11 +57,9 @@ TypeScript types for email messages
 
 `email-verification.template.ts`
 
-&#x20;organization/
+&#x20;users/
 
 `invitation.template.ts`
-
-`organization-created.template.ts`
 
 &#x20;notifications/
 
@@ -161,16 +159,24 @@ await sendEmail({
 });
 ```
 
-The same service can be reused for organization invitations:
+The same service can be reused for user invitations (single company: the company name comes from
+`core.company_profile`, e.g. `GET /api/company`; there are no organizations):
 
 ```
+const invitation = userInvitationTemplate({
+    recipientName: "Asha",
+    companyName: company.name,
+    inviterName: "Admin",
+    role: "GUARD",
+    invitationUrl: "https://example.com/invitation/...",
+    expiresInDays: 7,
+});
+
 await sendEmail({
-    to: "admin@example.com",
-    subject: "Organization Invitation",
-    html: invitationTemplate({
-        name: "Admin",
-        invitationUrl: "https://example.com/invitation/...",
-    }),
+    to: "asha@example.com",
+    subject: invitation.subject,
+    html: invitation.html,
+    text: invitation.text,
 });
 ```
 

@@ -22,6 +22,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util"; // JSONB reorders object keys: compare values, not strings
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TIMEOUT_MS = 120_000; // first request per route compiles it in dev mode
@@ -137,6 +138,30 @@ async function sessionFor(prefix) {
     const cookie = a ? (await login(a.email, a.password)).cookie ?? null : null;
     sessionCache.set(prefix, cookie);
     return cookie;
+}
+
+// Every seeded role with a test account (C-01: everyone logged in may read the company profile).
+const COMPANY_ROLES = [
+    ["SUPER_ADMIN", "TEST_SUPERADMIN"],
+    ["ADMIN", "TEST_ADMIN"],
+    ["SUPERVISOR", "TEST_SUPERVISOR"],
+    ["GUARD", "TEST_GUARD"],
+    ["DATA_ENTRY", "TEST_DATA_ENTRY"],
+];
+
+// Runs fn(client) against DATABASE_URL (the database the app under test uses) for read-only checks;
+// returns null without DATABASE_URL so the case can say what it did not verify.
+async function withDb(fn) {
+    const databaseUrl = process.env.DATABASE_URL?.trim();
+    if (!databaseUrl) return null;
+    const { default: pg } = await import("pg");
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    try {
+        return await fn(db);
+    } finally {
+        await db.end();
+    }
 }
 
 // SUPER_ADMIN and ADMIN sessions that are configured; skips the case when there is neither.
@@ -350,7 +375,7 @@ const CASES = [
         id: "A-01",
         title: "SUPER_ADMIN whose role/assignment has no organization logs in",
         async run(f) {
-            // Precondition: TEST_SUPERADMIN is a seeded user (global SUPER_ADMIN role, organization_id NULL).
+            // Precondition: TEST_SUPERADMIN is a seeded user with the SUPER_ADMIN role.
             const sa = account("TEST_SUPERADMIN");
             if (!sa) skip("needs TEST_SUPERADMIN_EMAIL/PASSWORD (a user with the global SUPER_ADMIN role)");
             const res = await login(sa.email, sa.password);
@@ -963,8 +988,9 @@ const CASES = [
             }
             try {
                 const rows = (await db.query(
-                    `SELECT action, organization_id, entity_type, old_values, new_values
-                       FROM audit.audit_logs
+                    // to_jsonb(a)->>'organization_id' works before and after contract migration 0005 (column gone → NULL).
+                    `SELECT action, to_jsonb(a)->>'organization_id' AS organization_id, entity_type, old_values, new_values
+                       FROM audit.audit_logs AS a
                       WHERE actor_id = $1 AND created_at >= (SELECT MIN(created_at) FROM audit.audit_logs WHERE actor_id = $1 AND action = 'ROLE_CREATED' AND new_values->>'code' = $2)
                       ORDER BY created_at`,
                     [actorId, `SMOKE_R12_0_${RUN_ID}`],
@@ -983,7 +1009,266 @@ const CASES = [
         },
     },
     ...["R-13"].map((id) => ({ id, title: "RBAC (P5)", pending: true })),
-    ...["C-01", "C-02", "C-03", "C-04", "C-05", "C-06"].map((id) => ({ id, title: "Company (P6)", pending: true })),
+    {
+        id: "C-01",
+        title: "GET /api/company: logged out 401; every role 200, no organization fields; /api/auth/me permissions match",
+        async run(f) {
+            const anon = await request("GET", "/api/company");
+            check(f, anon.status === 401, `logged out → ${anon.status} (want 401)`);
+            const seen = [];
+            let company = "";
+            for (const [label, prefix] of COMPANY_ROLES) {
+                const cookie = await sessionFor(prefix);
+                if (!cookie) continue;
+                const res = await request("GET", "/api/company", { cookie });
+                const data = jsonOf(res)?.data;
+                check(f, res.status === 200, `${label} → ${res.status} (want 200)`);
+                check(f, typeof data?.name === "string" && data.name.length > 0 && typeof data?.code === "string", `${label}: name/code missing`);
+                check(f, typeof data?.timezone === "string" && data?.address !== null && typeof data?.address === "object", `${label}: timezone/address missing`);
+                check(f, findOrganizationKeys(jsonOf(res) ?? {}).length === 0, `${label}: organization fields in response`);
+                // P7-02: /api/auth/me tells the UI what to show; it must agree with what the API enforces.
+                const meUser = jsonOf(await request("GET", "/api/auth/me", { cookie }))?.user ?? {};
+                const can = (code) => meUser.is_super_admin === true || (meUser.permissions ?? []).includes(code);
+                const expectEdit = label === "SUPER_ADMIN";
+                const expectReadSettings = label === "SUPER_ADMIN" || label === "ADMIN";
+                check(f, Array.isArray(meUser.permissions) && typeof meUser.is_super_admin === "boolean", `${label}: /api/auth/me has no permissions/is_super_admin`);
+                check(f, can("company.update") === expectEdit && can("settings.update") === expectEdit, `${label}: me says company/settings.update = ${can("company.update")}/${can("settings.update")} (want ${expectEdit})`);
+                check(f, can("settings.read") === expectReadSettings, `${label}: me says settings.read = ${can("settings.read")} (want ${expectReadSettings})`);
+                seen.push(label);
+                company ||= `"${data?.name}" (${data?.code}, ${data?.timezone})`;
+            }
+            if (seen.length === 0) skip("needs at least one TEST_* account");
+            return `logged out 401; 200 for ${seen.join(", ")}; company ${company}; /api/auth/me edit/read flags match the seed`;
+        },
+    },
+    {
+        id: "C-02",
+        title: "PATCH /api/company: SUPER_ADMIN ok (+ audit row); ADMIN and GUARD 403; invalid bodies 400",
+        async run(f) {
+            const superAdmin = await sessionFor("TEST_SUPERADMIN");
+            if (!superAdmin) skip("needs TEST_SUPERADMIN_*");
+            const anon = await request("PATCH", "/api/company", { body: { description: "x" } });
+            check(f, anon.status === 401, `logged out → ${anon.status} (want 401)`);
+            const original = jsonOf(await request("GET", "/api/company", { cookie: superAdmin }))?.data;
+            if (!original) skip("GET /api/company returned no profile (database not seeded?)");
+            const marker = `Smoke C-02 ${RUN_ID}`;
+            const denied = [];
+            for (const [label, prefix] of [["ADMIN", "TEST_ADMIN"], ["GUARD", "TEST_GUARD"]]) {
+                const cookie = await sessionFor(prefix);
+                if (!cookie) continue;
+                const res = await request("PATCH", "/api/company", { cookie, body: { description: marker } });
+                check(f, res.status === 403, `${label} → ${res.status} (want 403: company.update is system-level)`);
+                denied.push(label);
+            }
+            const bad = [
+                [{}, "empty body"],
+                [{ organizationId: ZERO_UUID }, "organizationId"],
+                [{ status: "ACTIVE" }, "status"],
+                [{ name: "" }, "empty name"],
+                [{ timezone: "Mars/Olympus" }, "bad timezone"],
+                [{ email: "nope" }, "bad email"],
+            ];
+            for (const [body, why] of bad) {
+                const res = await request("PATCH", "/api/company", { cookie: superAdmin, body });
+                check(f, res.status === 400, `${why} → ${res.status} (want 400)`);
+            }
+            const invalidJson = await request("PATCH", "/api/company", { cookie: superAdmin, body: "{not json" });
+            check(f, invalidJson.status === 400, `invalid JSON → ${invalidJson.status} (want 400)`);
+
+            const ok = await request("PATCH", "/api/company", { cookie: superAdmin, body: { description: marker, phone: "0000000000" } });
+            const after = jsonOf(ok)?.data;
+            check(f, ok.status === 200 && after?.description === marker && after?.phone === "0000000000", `SUPER_ADMIN PATCH → ${ok.status} ${jsonOf(ok)?.message ?? ""}`);
+            check(f, after?.name === original.name && after?.code === original.code, "PATCH changed fields it was not given");
+            const reread = jsonOf(await request("GET", "/api/company", { cookie: superAdmin }))?.data;
+            check(f, reread?.description === marker, "GET after PATCH does not show the change");
+            const restore = await request("PATCH", "/api/company", { cookie: superAdmin, body: { description: original.description, phone: original.phone } });
+            check(f, restore.status === 200 && jsonOf(restore)?.data?.description === original.description, `restore → ${restore.status}`);
+
+            const audited = await withDb(async (db) => {
+                const rows = (await db.query(
+                    `SELECT to_jsonb(a)->>'organization_id' AS organization_id, new_values FROM audit.audit_logs AS a
+                      WHERE action = 'COMPANY_PROFILE_UPDATED' AND new_values->>'description' = $1`,
+                    [marker],
+                )).rows;
+                check(f, rows.length === 1, `audit rows for the PATCH: ${rows.length} (want 1)`);
+                check(f, rows.every((r) => r.organization_id === null), "audit row has organization_id");
+                return rows.length;
+            });
+            return `SUPER_ADMIN 200 + restored; ${denied.length ? `${denied.join(" + ")} 403; ` : ""}7 invalid bodies 400; ${audited === null ? "audit row not checked (no DATABASE_URL)" : "1 audit row, organization_id NULL"}`;
+        },
+    },
+    {
+        id: "C-03",
+        title: "GET/PUT /api/company/settings round-trip (SUPER_ADMIN); ADMIN read-only; GUARD 403",
+        async run(f) {
+            const superAdmin = await sessionFor("TEST_SUPERADMIN");
+            if (!superAdmin) skip("needs TEST_SUPERADMIN_*");
+            const key = "smoke.c03"; // fixed key: no delete API, so the row is reused, not accumulated
+            const put = (cookie, body) => request("PUT", "/api/company/settings", { cookie, body });
+            const anon = await request("GET", "/api/company/settings");
+            check(f, anon.status === 401, `logged out → ${anon.status} (want 401)`);
+
+            const first = { run: RUN_ID, nested: { enabled: true, items: [1, "two"] } };
+            const created = await put(superAdmin, { setting_key: key, setting_value: first });
+            check(f, created.status === 200 && isDeepStrictEqual(jsonOf(created)?.data?.setting_value, first), `PUT → ${created.status} ${jsonOf(created)?.message ?? ""}`);
+            const list = await request("GET", "/api/company/settings", { cookie: superAdmin });
+            const row = (jsonOf(list)?.data ?? []).find((s) => s.setting_key === key);
+            check(f, list.status === 200 && isDeepStrictEqual(row?.setting_value, first), `GET after PUT → ${list.status}, value ${JSON.stringify(row?.setting_value)}`);
+            check(f, findOrganizationKeys(jsonOf(list) ?? {}).length === 0, "organization fields in settings list");
+            const second = { run: RUN_ID, replaced: true };
+            const replaced = await put(superAdmin, { setting_key: key, setting_value: second });
+            check(f, replaced.status === 200 && isDeepStrictEqual(jsonOf(replaced)?.data?.setting_value, second), `PUT again (replace) → ${replaced.status}`);
+            const textValue = await put(superAdmin, { setting_key: key, setting_value: "plain text" });
+            check(f, textValue.status === 200 && jsonOf(textValue)?.data?.setting_value === "plain text", `PUT string value → ${textValue.status}`);
+            for (const [body, why] of [[{ setting_key: key }, "no value"], [{ setting_value: 1 }, "no key"], [{ setting_key: key, setting_value: false }, "falsy value"], [{ setting_key: "k".repeat(151), setting_value: 1 }, "key too long"]]) {
+                const res = await put(superAdmin, body);
+                check(f, res.status === 400, `${why} → ${res.status} (want 400)`);
+            }
+            const notes = [];
+            const admin = await sessionFor("TEST_ADMIN");
+            if (admin) {
+                const read = await request("GET", "/api/company/settings", { cookie: admin });
+                check(f, read.status === 200, `ADMIN GET → ${read.status} (want 200: settings.read)`);
+                const write = await put(admin, { setting_key: key, setting_value: { by: "admin" } });
+                check(f, write.status === 403, `ADMIN PUT → ${write.status} (want 403: settings.update is system-level)`);
+                notes.push("ADMIN GET 200 / PUT 403");
+            }
+            const guard = await sessionFor("TEST_GUARD");
+            if (guard) {
+                for (const [method, body] of [["GET", undefined], ["PUT", { setting_key: key, setting_value: 1 }]]) {
+                    const res = await request(method, "/api/company/settings", { cookie: guard, body });
+                    check(f, res.status === 403, `GUARD ${method} → ${res.status} (want 403)`);
+                }
+                notes.push("GUARD 403");
+            }
+            const audited = await withDb(async (db) => {
+                const n = (await db.query(
+                    `SELECT COUNT(*)::int AS n FROM audit.audit_logs AS a
+                      WHERE action = 'APP_SETTING_UPDATED' AND to_jsonb(a)->>'organization_id' IS NULL
+                        AND new_values->>'setting_key' = $1 AND new_values->'setting_value'->>'run' = $2`,
+                    [key, RUN_ID],
+                )).rows[0].n;
+                check(f, n === 2, `audit rows for the two object PUTs: ${n} (want 2)`);
+                return n;
+            });
+            return `SUPER_ADMIN PUT/GET/replace round-trip, 4 invalid bodies 400; ${notes.join("; ")}${audited === null ? "; audit not checked" : "; audited"}; leaves setting "${key}"`;
+        },
+    },
+    {
+        id: "C-04",
+        title: "GET /api/company/statistics: counts match core.users; GUARD 403",
+        async run(f) {
+            const superAdmin = await sessionFor("TEST_SUPERADMIN") ?? await sessionFor("TEST_ADMIN");
+            if (!superAdmin) skip("needs TEST_SUPERADMIN_* or TEST_ADMIN_*");
+            const anon = await request("GET", "/api/company/statistics");
+            check(f, anon.status === 401, `logged out → ${anon.status} (want 401)`);
+            const res = await request("GET", "/api/company/statistics", { cookie: superAdmin });
+            const data = jsonOf(res)?.data ?? {};
+            check(f, res.status === 200, `→ ${res.status} (want 200)`);
+            const keys = ["total_users", "active_users", "invited_users", "suspended_users", "disabled_users", "locked_users"];
+            check(f, keys.every((k) => Number.isInteger(data[k])), `integer counts: ${JSON.stringify(data)}`);
+            check(f, findOrganizationKeys(data).length === 0 && !("total_members" in data), "organization/membership fields in statistics");
+            const byStatus = keys.slice(1).reduce((sum, k) => sum + data[k], 0);
+            check(f, byStatus === data.total_users, `status counts sum to ${byStatus}, total ${data.total_users}`);
+            const compared = await withDb(async (db) => {
+                const row = (await db.query(
+                    `SELECT COUNT(*)::int AS total_users,
+                            COUNT(*) FILTER (WHERE status = 'ACTIVE')::int AS active_users,
+                            COUNT(*) FILTER (WHERE status = 'INVITED')::int AS invited_users,
+                            COUNT(*) FILTER (WHERE status = 'SUSPENDED')::int AS suspended_users,
+                            COUNT(*) FILTER (WHERE status = 'DISABLED')::int AS disabled_users,
+                            COUNT(*) FILTER (WHERE status = 'LOCKED')::int AS locked_users
+                       FROM core.users`,
+                )).rows[0];
+                for (const k of keys) check(f, row[k] === data[k], `${k}: API ${data[k]}, core.users ${row[k]}`);
+                return row;
+            });
+            const guard = await sessionFor("TEST_GUARD");
+            if (guard) {
+                const g = await request("GET", "/api/company/statistics", { cookie: guard });
+                check(f, g.status === 403, `GUARD → ${g.status} (want 403: users.read)`);
+            }
+            return `${JSON.stringify(data)}${compared ? " = core.users" : " (not compared: no DATABASE_URL)"}${guard ? "; GUARD 403" : ""}`;
+        },
+    },
+    {
+        id: "C-05",
+        title: "GET /api/admin/users: no organization fields; users.read/users.create decide (GUARD 403)",
+        async run(f) {
+            const anon = await request("GET", "/api/admin/users");
+            check(f, anon.status === 401, `logged out GET → ${anon.status} (want 401)`);
+            const anonPost = await request("POST", "/api/admin/users", { body: {} });
+            check(f, anonPost.status === 401, `logged out POST → ${anonPost.status} (want 401)`);
+            const readers = [];
+            for (const [label, prefix] of [["SUPER_ADMIN", "TEST_SUPERADMIN"], ["ADMIN", "TEST_ADMIN"]]) {
+                const cookie = await sessionFor(prefix);
+                if (!cookie) continue;
+                const res = await request("GET", "/api/admin/users?limit=100", { cookie });
+                const rows = jsonOf(res)?.data ?? [];
+                check(f, res.status === 200 && Array.isArray(rows) && rows.length > 0, `${label} → ${res.status}, ${rows.length} rows ${jsonOf(res)?.message ?? ""}`);
+                check(f, findOrganizationKeys(jsonOf(res) ?? {}).length === 0, `${label}: organization fields ${findOrganizationKeys(jsonOf(res) ?? {}).slice(0, 3).join(", ")}`);
+                check(f, rows.every((r) => typeof r.user_id === "string" && typeof r.email === "string" && !("password_hash" in r)), `${label}: row shape`);
+                const ids = rows.map((r) => r.user_id);
+                check(f, new Set(ids).size === ids.length, `${label}: duplicate user rows (join fan-out)`);
+                const searched = jsonOf(await request("GET", `/api/admin/users?search=${encodeURIComponent("example.test")}&limit=100`, { cookie }))?.data ?? [];
+                check(f, searched.length > 0 && searched.every((r) => r.email.includes("example.test")), `${label}: search returned ${searched.length}`);
+                readers.push({ label, count: rows.length });
+            }
+            if (readers.length === 0) skip("needs TEST_SUPERADMIN_* or TEST_ADMIN_*");
+            const compared = await withDb(async (db) => {
+                const n = (await db.query("SELECT COUNT(*)::int AS n FROM core.users")).rows[0].n;
+                if (n <= 100) for (const r of readers) check(f, r.count === n, `${r.label}: ${r.count} rows, core.users has ${n}`);
+                return n;
+            });
+            const guard = await sessionFor("TEST_GUARD");
+            if (guard) {
+                const g = await request("GET", "/api/admin/users", { cookie: guard });
+                check(f, g.status === 403, `GUARD GET → ${g.status} (want 403: users.read)`);
+                const p = await request("POST", "/api/admin/users", { cookie: guard, body: {} });
+                check(f, p.status === 403, `GUARD POST → ${p.status} (want 403: users.create)`);
+            }
+            return `${readers.map((r) => `${r.label} 200 (${r.count} users)`).join(", ")}${compared === null ? "" : ` = core.users ${compared}`}; no organization fields, no duplicates${guard ? "; GUARD GET/POST 403" : ""}; POST create not exercised (stub)`;
+        },
+    },
+    {
+        id: "C-06",
+        title: "Old /api/organizations and /api/users/me/organizations are gone (404); spec has no organization paths",
+        async run(f) {
+            const id = "29478c66-9833-47f8-be4b-75642c5991d8";
+            const gone = [
+                ["GET", "/api/organizations"],
+                ["POST", "/api/organizations"],
+                ["GET", `/api/organizations/${id}`],
+                ["PATCH", `/api/organizations/${id}`],
+                ["PATCH", `/api/organizations/${id}/status`],
+                ["GET", `/api/organizations/${id}/settings`],
+                ["PUT", `/api/organizations/${id}/settings`],
+                ["GET", `/api/organizations/${id}/statistics`],
+                ["GET", `/api/organizations/${id}/members`],
+                ["GET", `/api/organizations/${id}/users`],
+                ["GET", "/api/users/me/organizations"],
+            ];
+            const cookie = await sessionFor("TEST_SUPERADMIN");
+            for (const [method, path] of gone) {
+                const anon = await request(method, path, method === "GET" ? {} : { body: {} });
+                check(f, anon.status === 404, `logged out ${method} ${path} → ${anon.status} (want 404)`);
+                if (cookie) {
+                    const res = await request(method, path, method === "GET" ? { cookie } : { cookie, body: {} });
+                    check(f, res.status === 404, `SUPER_ADMIN ${method} ${path} → ${res.status} (want 404)`);
+                }
+            }
+            const spec = jsonOf(await request("GET", "/api/docs")) ?? {};
+            const paths = Object.keys(spec.paths ?? {});
+            check(f, paths.length > 0, "spec has paths");
+            const orgPaths = paths.filter((p) => /organi[sz]ation/i.test(p));
+            check(f, orgPaths.length === 0, `spec paths with "organization": ${orgPaths.slice(0, 3).join(", ")}`);
+            const orgTags = (spec.tags ?? []).map((t) => t.name).filter((t) => /organi[sz]ation/i.test(t));
+            check(f, orgTags.length === 0, `spec tags with "organization": ${orgTags.join(", ")}`);
+            const company = await request("GET", "/api/company", cookie ? { cookie } : {});
+            check(f, company.status === (cookie ? 200 : 401), `replacement GET /api/company → ${company.status}`);
+            return `${gone.length} old endpoints → 404${cookie ? " (logged out and as SUPER_ADMIN)" : " (logged out only)"}; spec: ${paths.length} paths, none with organization; /api/company ${company.status}`;
+        },
+    },
 ];
 
 const ROLE_ACCOUNTS = [

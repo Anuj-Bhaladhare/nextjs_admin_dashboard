@@ -19,13 +19,21 @@ export interface CurrentUser {
     last_login_at: string | null;
     locked_until: string | null;
     failed_login_attempts: number;
+    permissions?: string[];     // effective permission codes (UI hints only; the API checks again)
+    is_super_admin?: boolean;   // SUPER_ADMIN passes every permission check
 }
 
 export interface UserProfile {
     email: string;
 }
 
+export interface CurrentCompany {
+    name: string;
+    logoUrl: string | null;
+}
+
 export interface CurrentUserResponse {
     status: boolean;
     user: CurrentUser | null;
+    company?: CurrentCompany | null;   // core.company_profile (null when the row does not exist)
 }

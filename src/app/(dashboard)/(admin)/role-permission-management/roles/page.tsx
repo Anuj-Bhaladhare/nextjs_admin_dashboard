@@ -47,7 +47,6 @@ import {
   RoleFormDialog,
   type RoleFormValues,
 } from "../components/roles/role-form-dialog";
-import { organizations } from "../mock-data";
 import type {
   RbacRole,
   RbacStatus,
@@ -56,7 +55,6 @@ import type {
 
 type RoleTypeFilter = RoleType | "all";
 type StatusFilter = RbacStatus | "all";
-type OrganizationFilter = string | "all";
 type FormDialogState =
   | { mode: "create" }
   | { mode: "edit"; roleId: string }
@@ -94,8 +92,6 @@ export default function RolesPage() {
   } = useRbacMockState();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<RoleTypeFilter>("all");
-  const [organizationFilter, setOrganizationFilter] =
-    useState<OrganizationFilter>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [formDialog, setFormDialog] = useState<FormDialogState>(null);
   const [matrixOpen, setMatrixOpen] = useState(false);
@@ -110,18 +106,12 @@ export default function RolesPage() {
         role.name.toLowerCase().includes(normalizedSearch) ||
         role.key.toLowerCase().includes(normalizedSearch);
       const matchesType = typeFilter === "all" || role.type === typeFilter;
-      const matchesOrganization =
-        organizationFilter === "all" ||
-        role.organizationId === organizationFilter;
       const matchesStatus =
         statusFilter === "all" || role.status === statusFilter;
 
-      return (
-        matchesSearch && matchesType && matchesOrganization && matchesStatus
-      );
+      return matchesSearch && matchesType && matchesStatus;
     });
   }, [
-    organizationFilter,
     roleRecords,
     search,
     statusFilter,
@@ -196,7 +186,6 @@ export default function RolesPage() {
       key: values.key,
       description: values.description,
       type: "custom",
-      organizationId: values.organizationId,
       status: "active",
       createdAt: today,
       updatedAt: today,
@@ -278,7 +267,6 @@ export default function RolesPage() {
   function clearFilters() {
     setSearch("");
     setTypeFilter("all");
-    setOrganizationFilter("all");
     setStatusFilter("all");
   }
 
@@ -318,7 +306,7 @@ export default function RolesPage() {
               />
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3 lg:w-auto lg:min-w-[38rem]">
+            <div className="grid gap-3 sm:grid-cols-2 lg:w-auto lg:min-w-[26rem]">
               <Select
                 onValueChange={(value) => {
                   if (
@@ -338,30 +326,6 @@ export default function RolesPage() {
                   <SelectItem value="all">All role types</SelectItem>
                   <SelectItem value="system">System</SelectItem>
                   <SelectItem value="custom">Custom</SelectItem>
-                </SelectContent>
-              </Select>
-
-              <Select
-                onValueChange={(value) => {
-                  if (typeof value === "string") {
-                    setOrganizationFilter(value);
-                  }
-                }}
-                value={organizationFilter}
-              >
-                <SelectTrigger aria-label="Filter roles by organization">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All organizations</SelectItem>
-                  {organizations.map((organization) => (
-                    <SelectItem
-                      key={organization.id}
-                      value={organization.id}
-                    >
-                      {organization.name}
-                    </SelectItem>
-                  ))}
                 </SelectContent>
               </Select>
 
@@ -429,13 +393,12 @@ export default function RolesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <Table className="min-w-[1050px] text-left text-sm">
+            <Table className="min-w-[900px] text-left text-sm">
               <TableHeader>
                 <TableRow className="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900/40">
                   {[
                     "Role",
                     "Role Type",
-                    "Organization",
                     "Permissions",
                     "Status",
                     "Updated",
@@ -453,12 +416,6 @@ export default function RolesPage() {
               </TableHeader>
               <TableBody>
                 {filteredRoles.map((role) => {
-                  const organizationName =
-                    organizations.find(
-                      (organization) =>
-                        organization.id === role.organizationId,
-                    )?.name ?? "Unknown organization";
-
                   return (
                     <TableRow
                       className="border-b border-gray-100 last:border-b-0 dark:border-gray-800"
@@ -480,9 +437,6 @@ export default function RolesPage() {
                         >
                           {role.type === "system" ? "System" : "Custom"}
                         </Badge>
-                      </TableCell>
-                      <TableCell className="px-5 py-4 text-gray-600 dark:text-gray-300">
-                        {organizationName}
                       </TableCell>
                       <TableCell className="px-5 py-4 text-gray-600 dark:text-gray-300">
                         {permissionCounts.get(role.id) ?? 0}

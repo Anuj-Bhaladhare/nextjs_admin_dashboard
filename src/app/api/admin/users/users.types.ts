@@ -15,16 +15,5 @@ export interface UsersResponseBody {
     email: string;
     mobile: string;
     user_status: string;
-    organization_id: string;
-    organization_name: string;
-    organization_code: string;
     created_at: string
-}
-
-export interface UsersList {
-    command: string;
-    message: string;
-    oid: string;
-    rows: UsersResponseBody[];
-    status: boolean;
 }

@@ -42,15 +42,15 @@ const ROLES = [
     { role: "guard", emailVar: "TEST_GUARD_EMAIL", passwordVar: "TEST_GUARD_PASSWORD" },
 ];
 
-// Endpoints from docs/TESTING.md §3. "organizations" is what the organization
-// settings page calls today (organization-settings/hook.ts → LIST_ORGANIZATIONS);
-// "organization-settings" is the per-organization settings API that P6 ports.
+// Endpoints from docs/TESTING.md §3. The former multi-tenant endpoints were deleted in P6-07;
+// the company profile and settings replace them (the first baselines still hold the old captures).
 const STATIC_ENDPOINTS = [
     { name: "auth-me", path: "/api/auth/me" },
     { name: "rbac-roles", path: "/api/rbac/roles" },
     { name: "rbac-permissions", path: "/api/rbac/permissions" },
     { name: "rbac-modules", path: "/api/rbac/modules" },
-    { name: "organizations", path: "/api/organizations" },
+    { name: "company", path: "/api/company" },
+    { name: "company-settings", path: "/api/company/settings" },
 ];
 
 // ---------- masking ----------
@@ -179,22 +179,9 @@ async function captureRole({ role, emailVar, passwordVar }) {
         console.log(`- ${role}: no login`);
     }
 
-    let organizationId = null;
     for (const endpoint of STATIC_ENDPOINTS) {
         const result = await call("GET", endpoint.path, { cookie });
         await save(role, endpoint.name, "GET", endpoint.path, result);
-        if (endpoint.name === "auth-me") {
-            organizationId = result.body?.data?.organization_id ?? null;
-        }
-    }
-
-    // Per-organization settings, using the caller's own organization from /api/auth/me.
-    if (organizationId) {
-        const settingsPath = `/api/organizations/${encodeURIComponent(organizationId)}/settings`;
-        const result = await call("GET", settingsPath, { cookie });
-        await save(role, "organization-settings", "GET", "/api/organizations/{organizationId}/settings", result);
-    } else {
-        console.log("  organization-settings: skipped (no organization_id from /api/auth/me)");
     }
 
     return { role, captured: true, loggedIn: Boolean(cookie) };

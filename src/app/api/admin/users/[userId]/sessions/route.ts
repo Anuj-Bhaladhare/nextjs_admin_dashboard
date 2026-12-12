@@ -1,4 +1,5 @@
 import { jsonResponse } from "@/app/api/jsonResponse";
+import { requirePermission } from "@/lib/auth/authorize";
 
 
 // View sessions globally
@@ -7,7 +8,7 @@ import { jsonResponse } from "@/app/api/jsonResponse";
  * /api/admin/users/{userId}/sessions:
  *   get:
  *     tags:
- *       - User Management - Super Admin
+ *       - User Management
  *     summary: View global user sessions
  *     description: Retrieves sessions associated with a user across the system. Reserved for ADMIN and SUPER_ADMIN users.
  *     operationId: getGlobalUserSessions
@@ -46,24 +47,17 @@ import { jsonResponse } from "@/app/api/jsonResponse";
  *         description: User not found.
  *       '500':
  *         description: An unexpected server error occurred.
+ *       '501':
+ *         description: Not implemented yet (backlog).
  */
-export const GET = async() => {
-    try {
+export const GET = async () => {
+    // Auth first (CLAUDE.md §5, P10-02). Not implemented yet: backlog row 21 in
+    // docs/API-Architecture/user_management.md.
+    const auth = await requirePermission("users.sessions.read");
+    if ("response" in auth) return auth.response;
 
-        console.log("View sessions globally");
-
-    } catch (error) {
-        console.error("Login failed:", error);
-        return jsonResponse(
-            {  
-                status: false, 
-                message: "Internal Server Error",
-            },
-            500
-        );
-    }
-} 
-
+    return jsonResponse({ status: false, message: "Not implemented." }, 501);
+};
 
 // Revoke all global sessions
 /**
@@ -71,7 +65,7 @@ export const GET = async() => {
  * /api/admin/users/{userId}/sessions:
  *   delete:
  *     tags:
- *       - User Management - Super Admin
+ *       - User Management
  *     summary: Revoke all global user sessions
  *     description: Revokes all sessions associated with a user across the system. Reserved for ADMIN and SUPER_ADMIN users.
  *     operationId: revokeGlobalUserSessions
@@ -95,20 +89,14 @@ export const GET = async() => {
  *         description: User not found.
  *       '500':
  *         description: An unexpected server error occurred.
+ *       '501':
+ *         description: Not implemented yet (backlog).
  */
-export const DELETE = async() => {
-    try {
+export const DELETE = async () => {
+    // Auth first (CLAUDE.md §5, P10-02). Not implemented yet: backlog row 20 in
+    // docs/API-Architecture/user_management.md.
+    const auth = await requirePermission("users.sessions.revoke");
+    if ("response" in auth) return auth.response;
 
-        console.log("Initiate global password reset");
-
-    } catch (error) {
-        console.error("Login failed:", error);
-        return jsonResponse(
-            {  
-                status: false, 
-                message: "Internal Server Error",
-            },
-            500
-        );
-    }
-} 
+    return jsonResponse({ status: false, message: "Not implemented." }, 501);
+};

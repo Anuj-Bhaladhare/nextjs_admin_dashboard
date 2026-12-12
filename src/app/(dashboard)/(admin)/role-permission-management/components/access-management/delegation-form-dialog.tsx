@@ -21,7 +21,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { organizations } from "../../mock-data";
 import { useRbacMockState } from "../rbac-mock-state-provider";
 import type { Delegation } from "../../types/rbac";
 
@@ -29,7 +28,6 @@ export interface DelegationFormValues {
   sourceRoleId: string;
   targetRoleId: string;
   permissionIds: string[];
-  organizationId: string;
 }
 
 interface DelegationFormDialogProps {
@@ -44,7 +42,6 @@ interface DelegationFormErrors {
   sourceRoleId?: string;
   targetRoleId?: string;
   permissionIds?: string;
-  organizationId?: string;
 }
 
 export function DelegationFormDialog({
@@ -61,13 +58,11 @@ export function DelegationFormDialog({
           sourceRoleId: delegation.sourceRoleId,
           targetRoleId: delegation.targetRoleId,
           permissionIds: [...delegation.permissionIds],
-          organizationId: delegation.organizationId,
         }
       : {
           sourceRoleId: "",
           targetRoleId: "",
           permissionIds: [],
-          organizationId: "",
         },
   );
   const [errors, setErrors] = useState<DelegationFormErrors>({});
@@ -95,13 +90,6 @@ export function DelegationFormDialog({
       nextErrors.targetRoleId = "Choose a target role.";
     }
     if (
-      !organizations.some(
-        (organization) => organization.id === values.organizationId,
-      )
-    ) {
-      nextErrors.organizationId = "Choose an organization or scope.";
-    }
-    if (
       values.permissionIds.length === 0 ||
       values.permissionIds.some(
         (permissionId) =>
@@ -120,7 +108,6 @@ export function DelegationFormDialog({
       sourceRoleId: values.sourceRoleId,
       targetRoleId: values.targetRoleId,
       permissionIds: [...values.permissionIds],
-      organizationId: values.organizationId,
     });
     onOpenChange(false);
   }
@@ -135,7 +122,7 @@ export function DelegationFormDialog({
             {isEditing ? "Edit Delegation" : "Create Delegation"}
           </DialogTitle>
           <DialogDescription>
-            Set the source role, target role, delegated capabilities, and scope.
+            Set the source role, target role, and delegated capabilities.
             Changes apply to this session’s mock data only.
           </DialogDescription>
         </DialogHeader>
@@ -223,42 +210,6 @@ export function DelegationFormDialog({
               <FieldError>{errors.targetRoleId}</FieldError>
             </Field>
           </div>
-
-          <Field data-invalid={Boolean(errors.organizationId)}>
-            <FieldLabel htmlFor="delegation-organization">
-              Organization / Scope <span className="text-red-500">*</span>
-            </FieldLabel>
-            <Select
-              onValueChange={(value) => {
-                if (typeof value === "string") {
-                  setValues((current) => ({
-                    ...current,
-                    organizationId: value,
-                  }));
-                  setErrors((current) => ({
-                    ...current,
-                    organizationId: undefined,
-                  }));
-                }
-              }}
-              value={values.organizationId || null}
-            >
-              <SelectTrigger
-                aria-invalid={Boolean(errors.organizationId)}
-                id="delegation-organization"
-              >
-                <SelectValue placeholder="Select an organization or scope" />
-              </SelectTrigger>
-              <SelectContent>
-                {organizations.map((organization) => (
-                  <SelectItem key={organization.id} value={organization.id}>
-                    {organization.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <FieldError>{errors.organizationId}</FieldError>
-          </Field>
 
           <Field data-invalid={Boolean(errors.permissionIds)}>
             <FieldLabel>

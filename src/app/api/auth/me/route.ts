@@ -1,6 +1,7 @@
 import { jsonResponse } from "@/app/api/jsonResponse";
 import MeRepository from "./me.repository"
 import { getCurrentUser } from "@/lib/auth/session";
+import { getEffectivePermissions, isSuperAdminUser } from "@/lib/auth/authorize";
 
 const [{ getUserByUserId, getCompany }] = MeRepository();
 
@@ -14,9 +15,13 @@ const [{ getUserByUserId, getCompany }] = MeRepository();
  *     description: >
  *       Returns the profile for the authenticated user. Requires a valid
  *       access_token cookie belonging to an active, non-revoked session.
- *       Single organization: there is no organization field; `role` is the role CODE
+ *       Single company: `role` is the role CODE
  *       (e.g. SUPER_ADMIN), `role_name` its display name, and `company` comes from
  *       core.company_profile (null when that row does not exist).
+ *       `permissions` lists the user's effective permission codes (own role plus inherited roles,
+ *       active permissions in active modules) and `is_super_admin` is true for SUPER_ADMIN, who
+ *       passes every permission check. The UI uses both only to show or hide controls; every API
+ *       route still checks the permission itself.
  *     operationId: getCurrentUserProfile
  *     security:
  *       - CookieAuth: []
@@ -94,6 +99,14 @@ const [{ getUserByUserId, getCompany }] = MeRepository();
  *                     role_id:
  *                       type: string
  *                       format: uuid
+ *                     permissions:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                       example: [company.read, settings.read, users.read]
+ *                     is_super_admin:
+ *                       type: boolean
+ *                       example: false
  *                 company:
  *                   type: [object, 'null']
  *                   properties:
@@ -137,9 +150,10 @@ export const GET = async () => {
             return jsonResponse({ status: false, message: "Unauthorized." }, 401);
         }
 
-        const [userProfile, company] = await Promise.all([
+        const [userProfile, company, permissions] = await Promise.all([
             getUserByUserId(user.id),
             getCompany(),
+            getEffectivePermissions(user.roleId),
         ]);
 
         if (!userProfile) {
@@ -156,6 +170,9 @@ export const GET = async () => {
                     role_name: user.roleName,
                     session_id: user.sessionId,
                     role_id: user.roleId,
+                    // For showing/hiding UI controls only; routes check requirePermission() (P7-02).
+                    permissions: [...permissions].sort(),
+                    is_super_admin: isSuperAdminUser(user),
                 },
                 company,
             },

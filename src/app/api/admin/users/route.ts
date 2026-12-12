@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonResponse } from "@/app/api/jsonResponse";
-import { getCurrentUser } from "@/lib/auth/session";
+import { requirePermission } from "@/lib/auth/authorize";
 import { getAllUsersList } from "./users.repository";
 
 
@@ -10,9 +10,9 @@ import { getAllUsersList } from "./users.repository";
  * /api/admin/users:
  *   get:
  *     tags:
- *       - User Management - Super Admin
- *     summary: List all system users
- *     description: Lists system-wide user accounts. Reserved for ADMIN and SUPER_ADMIN users.
+ *       - User Management
+ *     summary: List users
+ *     description: Lists the company's user accounts. Requires the permission `users.read`.
  *     operationId: listGlobalUsers
  *     security:
  *       - CookieAuth: []
@@ -71,7 +71,7 @@ import { getAllUsersList } from "./users.repository";
  *       '401':
  *         description: Authentication is required.
  *       '403':
- *         description: The authenticated user does not have permission to manage global users.
+ *         description: Missing permission `users.read`.
  *       '500':
  *         description: An unexpected server error occurred.
  */
@@ -80,22 +80,9 @@ export const GET = async (
 ): Promise<NextResponse> => {
     try {
 
-        // 1. Authentication check
-        const user = await getCurrentUser();
-        if (!user) {
-            return jsonResponse({ status: false, message: "Unauthorized." }, 401);
-        }
-
-        // 2. Authorization check
-        if (!["ADMIN", "SUPER_ADMIN"].includes(user.role)) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Forbidden. You do not have permission to manage global users."
-                }, 
-                403
-            )
-        }
+        // 1-2. Authentication + authorization: permission code, never the role name (P6-04).
+        const auth = await requirePermission("users.read");
+        if ("response" in auth) return auth.response;
 
         // 3. Read query parameters
         const searchParams = request.nextUrl.searchParams;
@@ -164,9 +151,11 @@ export const GET = async (
  * /api/admin/users:
  *   post:
  *     tags:
- *       - User Management - Super Admin
- *     summary: Create a global user
- *     description: Creates a user account with system-wide scope. Reserved for ADMIN and SUPER_ADMIN users.
+ *       - User Management
+ *     summary: Create a user (not implemented yet)
+ *     description: |
+ *       Requires the permission `users.create`. **Stub:** validates that the body is an object and returns 201
+ *       without creating anything — user creation is still to be built (see docs/API-Architecture/user_management.md).
  *     operationId: createGlobalUser
  *     security:
  *       - CookieAuth: []
@@ -186,7 +175,7 @@ export const GET = async (
  *       '401':
  *         description: Authentication is required.
  *       '403':
- *         description: The authenticated user does not have permission to manage global users.
+ *         description: Missing permission `users.create`.
  *       '500':
  *         description: An unexpected server error occurred.
  */
@@ -195,22 +184,9 @@ export const POST = async(
 ): Promise<NextResponse> => {
     try {
         
-        // 1. Authentication check
-        const user = await getCurrentUser();
-        if (!user) {
-            return jsonResponse({ status: false, message: "Unauthorized." }, 401);
-        }
-
-        // 2. Authorization check
-        if (!["ADMIN", "SUPER_ADMIN"].includes(user.role)) {
-            return jsonResponse(
-                {
-                    status: false,
-                    message: "Forbidden. You do not have permission to manage global users."
-                }, 
-                403
-            )
-        }
+        // 1-2. Authentication + authorization: permission code, never the role name (P6-04).
+        const auth = await requirePermission("users.create");
+        if ("response" in auth) return auth.response;
 
         // 3. Read request body
         const requestBody = await request.json();
@@ -246,38 +222,3 @@ export const POST = async(
         );
     }
 } 
-
-
-
-// Importand Note 
-// create user wala API banana hai ok ->  POST: /api/admin/users
- 
-
-INSERT INTO core.users
-    (first_name, last_name, username, email, mobile, password_hash)
-VALUES
-    ('name', 'surname', 'name_surname', 'namesurname@gmail.com', '9999999999', '12345678952sd54fs3d5f1s6d3s5d1fs356');
-
-
-INSERT INTO core.organizations
-    (name, code, description)
-VALUES
-    ('Indian Force Security Services', 'IFSS-GROUP-00001', 'IFSS delivers integrated security and facility management solutions that merge security personnel, technology');
-    
-
-INSERT INTO core.user_organizations
-    (user_id, organization_id)
-VALUES
-    ('db5c8931-d63f-4cad-9987-620ae86ba3ad', '29478c66-9833-47f8-be4b-75642c5991d8');
-
-
-UPDATE rbac.roles
-SET organization_id = '29478c66-9833-47f8-be4b-75642c5991d8'
-WHERE id = 'b10a232c-90ec-44f2-8c8d-88c0c52c6ed5';
-
-
-INSERT INTO rbac.user_roles
-    (user_id, role_id, organization_id , assigned_by)
-VALUES
-    ('db5c8931-d63f-4cad-9987-620ae86ba3ad', 'b10a232c-90ec-44f2-8c8d-88c0c52c6ed5', '29478c66-9833-47f8-be4b-75642c5991d8', 'db5c8931-d63f-4cad-9987-620ae86ba3ad');
-    

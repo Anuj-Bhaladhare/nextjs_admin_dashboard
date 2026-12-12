@@ -1,4 +1,4 @@
-import { GetAllUsersParams, UsersList } from "./users.types";
+import { GetAllUsersParams, UsersResponseBody } from "./users.types";
 import { getPostgresPool } from "@/lib/db/client";
 
 const pool = getPostgresPool();
@@ -69,18 +69,9 @@ export const getAllUsersList = async ({
             u.email,
             u.mobile,
             u.status AS user_status,
-            o.id AS organization_id,
-            o.name AS organization_name,
-            o.code AS organization_code,
             u.created_at
 
         FROM core.users u
-
-        LEFT JOIN core.user_organizations uo
-            ON u.id = uo.user_id
-
-        LEFT JOIN core.organizations o
-            ON uo.organization_id = o.id
 
         ${whereClause}
 
@@ -90,7 +81,8 @@ export const getAllUsersList = async ({
         OFFSET $${offsetIndex};
     `;
 
-    const response = await pool.query<UsersList>(
+    // Single company (CLAUDE.md §2): every user belongs to it, so there is no membership join (P6-04).
+    const response = await pool.query<UsersResponseBody>(
         query,
         values
     );

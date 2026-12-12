@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
+    "audit:api-auth": "node scripts/audit-api-auth.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "db:migrate:status": "node scripts/migrate.mjs --status",
     "db:seed": "node scripts/seed.mjs",
